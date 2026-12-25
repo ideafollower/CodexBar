@@ -64,7 +64,7 @@ struct ClaudeProviderImplementation: ProviderImplementation {
         let accounts = context.store.claudeSwapAccountSnapshots
         let declaredKeys = context.settings.claudeSwapCostDeclarations.map(\.accountKey)
         let keys = Array(Set(accounts.compactMap(\.localCostAccountKey) + declaredKeys)).sorted()
-        let scannedRoots: () -> [URL] = {
+        let scannedRoots: @MainActor () -> [URL] = {
             ClaudeConfigPaths.costProjectsRoots(
                 environment: context.store.environmentBase,
                 includeOrcaSessions: context.settings.orcaLocalHistoryEnabled,

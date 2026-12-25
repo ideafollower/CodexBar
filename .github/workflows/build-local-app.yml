@@ -46,6 +46,17 @@ jobs:
           /usr/bin/xcodebuild -version
           swift --version
 
+      - name: Cache SwiftPM build and packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: local-app-macos26-arm64-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ github.sha }}
+          restore-keys: |
+            local-app-macos26-arm64-${{ hashFiles('Package.resolved', 'Package.swift') }}-
+            local-app-macos26-arm64-
+
       - name: Build and package release CodexBar.app (arm64, ad-hoc)
         run: |
           set -euo pipefail
