@@ -180,8 +180,12 @@ extension UsageStore {
             : self.environmentBase
         let antigravityProfileHomes = self.settings.providerConfig(for: provider)?
             .antigravityAdditionalProfileHomes ?? []
+        let claudeAdditionalConfigHomes = self.settings.claudeAdditionalConfigHomes
+        let includeOrcaSessions = self.settings.orcaLocalHistoryEnabled
         let scopedCodexHomePath = codexHomePath?.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Provider-specific by design: only the ambient Codex ledger opts into local OpenCode history.
+        // Provider-specific by design: only the ambient Codex ledger opts into local OpenCode and Orca roots.
+        let additionalCodexSessionsRoots = provider == .codex
+            ? self.orcaCodexSessionsRoots(codexHomePath: scopedCodexHomePath) : []
         let includeOpenCodeLocalHistory = provider == .codex
             && self.shouldIncludeOpenCodeLocalHistory
             && scopedCodexHomePath?.isEmpty != false
@@ -192,8 +196,11 @@ extension UsageStore {
                     provider: provider,
                     claudeConfigDirectory: claudeDirectory,
                     claudeCostDeclarations: claudeCostDeclarations,
+                    claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
                     environment: environment,
                     antigravityAdditionalProfileHomes: antigravityProfileHomes,
+                    includeOrcaSessions: includeOrcaSessions,
+                    additionalCodexSessionsRoots: additionalCodexSessionsRoots,
                     now: now,
                     forceRefresh: force,
                     allowVertexClaudeFallback: !self.isEnabled(.claude),
@@ -409,7 +416,8 @@ extension UsageStore {
                     includePiSessions: includePiSessions,
                     includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
                     calendar: self.settings.costUsageBucketCalendar,
-                    environment: self.environmentBase)
+                    environment: self.environmentBase,
+                    additionalCodexSessionsRoots: self.orcaCodexSessionsRoots(codexHomePath: scope.codexHomePath))
                     .map {
                         (
                             snapshot: $0.snapshot,
@@ -474,7 +482,8 @@ extension UsageStore {
         if provider == .antigravity {
             return (nil, "antigravity:" + CostUsageFetcher.antigravityHistoryScope(
                 environment: self.environmentBase,
-                additionalProfileHomes: self.settings.antigravityAdditionalProfileHomes))
+                additionalProfileHomes: self.settings.antigravityAdditionalProfileHomes,
+                includeOrcaSessions: self.settings.orcaLocalHistoryEnabled))
         }
         if provider == .claude, let directory = self.claudeTokenCostConfigDirectory {
             return (nil, "claude:directory:\(directory)")
@@ -543,6 +552,9 @@ extension UsageStore {
         if let piRowsScope = self.piRowsScopeSignature(for: provider) {
             base += "|piRows=\(piRowsScope)"
         }
+        if let localSourcesScope = self.orcaAndExtraLocalSourcesScopeSignature(for: provider, scope: scope) {
+            base += "|\(localSourcesScope)"
+        }
         // Provider-specific by design: source selection changes only the ambient Codex ledger.
         if includeSettingsRevision, provider == .codex, self.shouldIncludeOpenCodeLocalHistory,
            let path = CostUsageFetcher.openCodeHistorySourcePath(environment: self.environmentBase)
@@ -567,6 +579,47 @@ extension UsageStore {
             self.cursorCostCredentialFingerprintForDisplay() ?? "unresolved"
         }
         return "\(base)|cursorCookie=\(source.rawValue):\(credentialFingerprint)"
+    }
+
+    private func orcaAndExtraLocalSourcesScopeSignature(
+        for provider: UsageProvider,
+        scope: (codexHomePath: String?, signature: String)) -> String?
+    {
+        // Provider-specific by design: Orca and extra local config homes apply only to Antigravity,
+        // ambient Codex, combined Claude, and Claude-fallback Vertex AI snapshots.
+        switch provider {
+        case .antigravity:
+            return "orca=\(self.settings.orcaLocalHistoryEnabled)"
+        case .claude:
+            guard self.claudeTokenCostConfigDirectory == nil else { return nil }
+            let extra = self.settings.claudeAdditionalConfigHomes.joined(separator: "\0")
+            return "orca=\(self.settings.orcaLocalHistoryEnabled)|claudeHomes=\(extra)"
+        case .vertexai:
+            guard !self.isEnabled(.claude) else { return nil }
+            let extra = self.settings.claudeAdditionalConfigHomes.joined(separator: "\0")
+            return "orca=\(self.settings.orcaLocalHistoryEnabled)|claudeHomes=\(extra)"
+        case .codex:
+            guard scope.codexHomePath == nil else { return nil }
+            let extraRoots = self.orcaCodexSessionsRoots(codexHomePath: nil)
+                .map(\.path)
+                .joined(separator: "\0")
+            return "orca=\(self.shouldIncludeOrcaCodexSessions)|orcaCodexRoots=\(extraRoots)"
+        default:
+            return nil
+        }
+    }
+
+    var shouldIncludeOrcaCodexSessions: Bool {
+        self.settings.orcaLocalHistoryEnabled
+            && (self.settings.codexLocalSessionCostLedgerEnabled || self.settings.codexActiveSource == .liveSystem)
+            && self.environmentBase["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
+    }
+
+    func orcaCodexSessionsRoots(codexHomePath: String?) -> [URL] {
+        guard codexHomePath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
+              self.shouldIncludeOrcaCodexSessions
+        else { return [] }
+        return OrcaLocalPaths.codexSessionsRoots(environment: self.environmentBase)
     }
 
     private func cursorCostCredentialFingerprintForDisplay() -> String? {

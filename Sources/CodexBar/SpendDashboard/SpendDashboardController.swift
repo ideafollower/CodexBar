@@ -13,6 +13,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
     var sourceRevisions: [String] = []
     var sourcePublicationRevisions: [UInt64] = []
     var bucketTimeZoneIdentifier: String = ""
+    var orcaLocalHistoryEnabled: Bool = true
     var openCodexUsageLogsEnabled: Bool = false
     var hideNativeCodexCostWhenOpenCodexPresent: Bool = false
     var hiddenSourceIDs: [String] = []
@@ -30,6 +31,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
             self.codexAccountIdentities == other.codexAccountIdentities &&
             self.sourceOwnershipFingerprints == other.sourceOwnershipFingerprints &&
             self.bucketTimeZoneIdentifier == other.bucketTimeZoneIdentifier &&
+            self.orcaLocalHistoryEnabled == other.orcaLocalHistoryEnabled &&
             self.openCodexUsageLogsEnabled == other.openCodexUsageLogsEnabled
     }
 
@@ -59,6 +61,8 @@ struct CodexSpendScanRequest: Equatable, Sendable {
     let authFingerprint: String?
     let authFileWasReadable: Bool
     let cacheIdentity: String
+    var includeOrcaSessions: Bool = false
+    var additionalCodexSessionsRoots: [URL] = []
 }
 
 struct CodexSpendSourceDescriptor: Sendable {
@@ -199,6 +203,7 @@ enum SpendDashboardSource {
             sourcePublicationRevisions: providers.filter(UsageStore.tokenCostRequiresProviderSnapshot)
                 .map { store.tokenSnapshotPublicationRevision(for: $0) },
             bucketTimeZoneIdentifier: settings.costUsageBucketTimeZoneIdentifier,
+            orcaLocalHistoryEnabled: settings.orcaLocalHistoryEnabled,
             openCodexUsageLogsEnabled: settings.openCodexUsageLogsEnabled,
             hideNativeCodexCostWhenOpenCodexPresent: settings.hideNativeCodexCostWhenOpenCodexPresent,
             hiddenSourceIDs: settings.spendDashboardHiddenSourceIDs,
@@ -384,7 +389,8 @@ enum SpendDashboardSource {
                     now: context.now,
                     codexHomePath: context.account.homePath,
                     historyDays: context.historyDays,
-                    calendar: context.calendar)
+                    calendar: context.calendar,
+                    additionalCodexSessionsRoots: context.account.additionalCodexSessionsRoots)
         }) async -> SpendDashboardLoadResult
     {
         var inputs = request.capturedInputs
@@ -559,6 +565,7 @@ enum SpendDashboardSource {
         try await context.fetcher.loadTokenResult(
             provider: .codex,
             environment: CodexHomeScope.scopedEnvironment(base: [:], codexHome: context.account.homePath),
+            additionalCodexSessionsRoots: context.account.additionalCodexSessionsRoots,
             now: context.now,
             forceRefresh: context.force,
             codexHomePath: context.account.homePath,
@@ -575,7 +582,8 @@ enum SpendDashboardSource {
         await context.fetcher.loadCachedCodexTokenActivity(
             now: context.now,
             codexHomePath: context.account.homePath,
-            maximumDays: context.historyDays)
+            maximumDays: context.historyDays,
+            additionalCodexSessionsRoots: context.account.additionalCodexSessionsRoots)
     }
 
     @MainActor
@@ -626,16 +634,29 @@ enum SpendDashboardSource {
 
     @MainActor
     static func codexSources(settings: SettingsStore, store: UsageStore) -> [CodexSpendSourceDescriptor] {
+        let ambientHome = CodexHomeScope.ambientHomeURL(env: store.environmentBase).standardizedFileURL.path
+        let hasExplicitCodexHome = store.environmentBase["CODEX_HOME"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        let orcaRoots = settings.orcaLocalHistoryEnabled && !hasExplicitCodexHome
+            ? OrcaLocalPaths.codexSessionsRoots(environment: store.environmentBase)
+            : []
         let homes = self.codexHomes(settings: settings, store: store)
         let providerName = store.metadata(for: .codex).displayName
         return homes.enumerated().map { index, home in
-            self.codexSource(
+            let source = home.account?.selectionSource ?? .liveSystem
+            let includeOrca = settings.orcaLocalHistoryEnabled
+                && source == .liveSystem
+                && home.homePath == ambientHome
+                && !hasExplicitCodexHome
+            return self.codexSource(
                 account: home.account,
                 homePath: home.homePath,
                 providerName: providerName,
                 index: index,
                 count: homes.count,
-                bucketTimeZoneIdentifier: settings.costUsageBucketTimeZoneIdentifier)
+                bucketTimeZoneIdentifier: settings.costUsageBucketTimeZoneIdentifier,
+                includeOrcaSessions: includeOrca,
+                additionalCodexSessionsRoots: includeOrca ? orcaRoots : [])
         }
     }
 
@@ -657,6 +678,7 @@ enum SpendDashboardSource {
             "\(provider.rawValue):\(settings.providerConfigRevision(for: provider))"
         }
         parts.append("bucket:\(settings.costUsageBucketTimeZoneIdentifier)")
+        parts.append("orca:\(settings.orcaLocalHistoryEnabled)")
         if providers.contains(.codex) {
             parts.append(contentsOf: self.codexHomes(settings: settings, store: store).map { home in
                 [
@@ -776,6 +798,7 @@ enum SpendDashboardSource {
             encoder.append(session.requestCount)
             encoder.append(session.title ?? "")
             encoder.append(session.projectPath ?? "")
+            encoder.append(session.turnPerformanceSamples.count)
             encoder.append((try? contentEncoder.encode(session.modelBreakdowns)) ?? Data())
         }
         return encoder.finalize()
@@ -871,7 +894,9 @@ enum SpendDashboardSource {
         providerName: String,
         index: Int,
         count: Int,
-        bucketTimeZoneIdentifier: String = "") -> CodexSpendSourceDescriptor
+        bucketTimeZoneIdentifier: String = "",
+        includeOrcaSessions: Bool = false,
+        additionalCodexSessionsRoots: [URL] = []) -> CodexSpendSourceDescriptor
     {
         let homePath = CodexHomeScope.normalizedHomePath(homePath)
         let readableHome = homePath.flatMap { path -> String? in
@@ -884,12 +909,18 @@ enum SpendDashboardSource {
         let liveAuthFingerprint = readableHome.flatMap { CodexAuthFingerprint.fingerprint(homePath: $0) }
         let authFingerprint = liveAuthFingerprint
             ?? CodexAuthFingerprint.normalize(account?.authFingerprint)
+        let extraRootsToken = additionalCodexSessionsRoots
+            .map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+            .sorted()
+            .joined(separator: ",")
         let cacheIdentity = self.sha256([
             id,
             self.sourceToken(source),
             homePath ?? "unavailable-home",
             authFingerprint ?? "missing-auth",
             bucketTimeZoneIdentifier,
+            includeOrcaSessions ? "orca:on" : "orca:off",
+            extraRootsToken,
         ].joined(separator: "\u{0}"))
         let displayName = count == 1
             ? providerName
@@ -902,7 +933,9 @@ enum SpendDashboardSource {
                 homePath: path,
                 authFingerprint: authFingerprint,
                 authFileWasReadable: liveAuthFingerprint != nil,
-                cacheIdentity: cacheIdentity)
+                cacheIdentity: cacheIdentity,
+                includeOrcaSessions: includeOrcaSessions,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots)
         }
         return CodexSpendSourceDescriptor(
             identity: "\(id)|\(cacheIdentity)",

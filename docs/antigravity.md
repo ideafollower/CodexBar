@@ -216,12 +216,21 @@ lets you opt in to other homes with a folder picker and remove them individually
 Gemini directory (usually its `.gemini` directory), not its parent HOME or its `conversations` directory.
 For T3 Code, select the profile directory containing `antigravity-acp`.
 
-For Orca, select `~/Library/Application Support/orca/agy-sessions` on macOS, the corresponding
-`orca/agy-sessions` directory under your Linux config home, or a single session folder inside it.
-Orca history is opt-in. CodexBar reads only `<session>/conversations/*.db` under the selected session root,
-skips hidden and symlinked session directories, and treats a linked conversations directory as incomplete.
-The same scan limits and duplicate checks apply across Gemini and Orca. This selection affects local history
-only and leaves the offline conversation count unchanged.
+For Orca, CodexBar automatically includes `~/Library/Application Support/orca/agy-sessions` on macOS
+(or `${XDG_CONFIG_HOME:-~/.config}/orca/agy-sessions` on Linux) when **Include Orca local usage** is enabled
+in **Usage & Spend** (on by default; stored under the `orcaLocalHistoryEnabled` preference and read by
+both the app and CLI/serve). You can also add custom Orca `agy-sessions` roots or individual session folders
+in **Additional Gemini profile homes** — duplicate paths are automatically deduplicated. CodexBar reads only
+`<session>/conversations/*.db` under the session root (plus optional bounded `substr(title, 1, 256)` titles from
+sibling `conversation_summaries.db`), skips hidden and symlinked session directories, and treats a linked
+conversations directory as incomplete. The same scan limits and duplicate checks apply across Gemini and Orca.
+This affects local history only and leaves the offline conversation count unchanged.
+
+Antigravity local history decodes prompt cache writes (`usage.cacheWrite`), fallback usage records, and
+step-table timestamp/timing recovery (`stepUUID` and `stepIndices → steps.idx` bound strictly to the owning
+LLM generation step, never falling back to file modification times). Conversations are aggregated per reporting
+window with turn timing metrics (TTFT, whole-turn output rate, median/P95 duration, and cache reuse) shown in
+**Usage & Spend → Sessions**, the menu bar Cost History submenu, and `codexbar cost --provider antigravity --group-by session`.
 
 The CLI reads the same `antigravityAdditionalProfileHomes` array from the Antigravity provider entry in
 `~/.codexbar/config.json` (or `CODEXBAR_CONFIG`):

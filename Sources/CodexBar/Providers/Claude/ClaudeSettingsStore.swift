@@ -62,6 +62,21 @@ extension SettingsStore {
         }
     }
 
+    var claudeAdditionalConfigHomes: [String] {
+        get { self.configSnapshot.providerConfig(for: .claude)?.claudeAdditionalConfigHomes ?? [] }
+        set {
+            var seen: Set<String> = []
+            let normalized = newValue.compactMap { raw -> String? in
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, !trimmed.contains("\0") else { return nil }
+                return seen.insert(trimmed).inserted ? trimmed : nil
+            }
+            self.updateProviderConfig(provider: .claude) {
+                $0.claudeAdditionalConfigHomes = normalized.isEmpty ? nil : normalized
+            }
+        }
+    }
+
     var claudeSwapEnabled: Bool {
         get { self.configSnapshot.providerConfig(for: .claude)?.claudeSwapEnabled ?? false }
         set {

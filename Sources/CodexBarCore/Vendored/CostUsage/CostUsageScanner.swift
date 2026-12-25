@@ -117,6 +117,10 @@ enum CostUsageScanner {
 
     struct Options {
         var codexSessionsRoot: URL?
+        /// Additional Codex session roots (for example, Orca's isolated `codex-runtime-home`
+        /// sessions/archived_sessions) scanned alongside the primary home and deduplicated
+        /// within the same home scope.
+        var additionalCodexSessionsRoots: [URL] = []
         /// Opt-in (default off): include the machine-local OpenCode database in the Codex
         /// report as a source-recorded contribution (#4752). The scanner's ambient-path
         /// gate in the fetcher decides whether it applies; the store merge keeps it
@@ -154,6 +158,7 @@ enum CostUsageScanner {
 
         init(
             codexSessionsRoot: URL? = nil,
+            additionalCodexSessionsRoots: [URL] = [],
             includeOpenCodeLocalHistory: Bool = false,
             claudeProjectsRoots: [URL]? = nil,
             cacheRoot: URL? = nil,
@@ -168,6 +173,7 @@ enum CostUsageScanner {
             codexScanWorkRecorderForTesting: CodexScanWorkRecorder? = nil)
         {
             self.codexSessionsRoot = codexSessionsRoot
+            self.additionalCodexSessionsRoots = additionalCodexSessionsRoots
             self.includeOpenCodeLocalHistory = includeOpenCodeLocalHistory
             self.claudeProjectsRoots = claudeProjectsRoots
             self.cacheRoot = cacheRoot
@@ -2132,10 +2138,18 @@ enum CostUsageScanner {
 
     static func codexSessionsRoots(options: Options) -> [URL] {
         let root = self.defaultCodexSessionsRoot(options: options)
+        var roots = [root]
         if let archived = self.codexArchivedSessionsRoot(sessionsRoot: root) {
-            return [root, archived]
+            roots.append(archived)
         }
-        return [root]
+        guard !options.additionalCodexSessionsRoots.isEmpty else {
+            return roots
+        }
+        roots.append(contentsOf: options.additionalCodexSessionsRoots)
+        var seen: Set<String> = []
+        return roots.filter {
+            seen.insert(Self.codexPathKey($0.standardizedFileURL.resolvingSymlinksInPath())).inserted
+        }
     }
 
     private static func codexArchivedSessionsRoot(sessionsRoot: URL) -> URL? {

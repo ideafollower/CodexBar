@@ -2665,3 +2665,10 @@
 "Grok Bot: %@ charged · %d request (%@)" = "Grok Bot: %1$@ 課金 · %2$d リクエスト (%3$@)";
 "Grok Bot: %@ charged · %d requests (%@)" = "Grok Bot: %1$@ 課金 · %2$d リクエスト (%3$@)";
 "Claude Code is signed out. Run `claude auth login`." = "Claude Code からサインアウトしています。`claude auth login` を実行してください。";
+
+/* Orca local usage & additional Claude config homes */
+"Include Orca local usage" = "Orca のローカル使用量を含める";
+"Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. Does not change sign-in or live quotas." = "この Mac で Orca が記録した Antigravity、Codex、Claude のローカル使用量を統合します。サインイン状態やリアルタイムの利用上限には影響しません。";
+"Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included, and Orca's default agy-sessions folder is included when \"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas." = "任意。追加の Gemini フォルダー（通常は .gemini、T3 Code の場合は antigravity-acp を含むプロファイルフォルダー）を選択して、ローカルのトークン使用量と費用の履歴を統合できます。メインのホームディレクトリは常に含まれ、「使用量と費用」で「Orca のローカル使用量を含める」がオンのときは Orca の既定の agy-sessions フォルダーも自動的に含まれます。サインインや利用上限には影響しません。";
+"Additional Claude config homes" = "追加の Claude 設定ディレクトリ";
+"Optional. Select extra Claude config directories (custom CLAUDE_CONFIG_DIR or projects folders) to combine local token and cost history. Does not change sign-in or quotas." = "任意。追加の Claude 設定ディレクトリ（カスタム CLAUDE_CONFIG_DIR または projects フォルダー）を選択して、ローカルのトークン使用量と費用の履歴を統合できます。サインインや利用上限には影響しません。";

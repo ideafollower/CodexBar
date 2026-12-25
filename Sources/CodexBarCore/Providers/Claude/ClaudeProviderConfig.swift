@@ -6,6 +6,11 @@ extension ProviderConfig {
         set { self.setExtensionValue(newValue, forKey: "claudeSwapCostDeclarations") }
     }
 
+    public var claudeAdditionalConfigHomes: [String]? {
+        get { self.extensionValue(forKey: "claudeAdditionalConfigHomes") }
+        set { self.setExtensionValue(newValue, forKey: "claudeAdditionalConfigHomes") }
+    }
+
     public var claudeDesktopCookiesEnabled: Bool? {
         get { self.extensionValue(forKey: "claudeDesktopCookiesEnabled") }
         set { self.setExtensionValue(newValue, forKey: "claudeDesktopCookiesEnabled") }

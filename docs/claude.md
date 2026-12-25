@@ -779,6 +779,8 @@ mode. The additive field is omitted after recovery and from shell rows.
       - Cowork `audit.jsonl` files within those Desktop session stores are also scanned, without traversing workspace outputs or dependencies.
     - Current Claude Desktop metadata under `claude-code-sessions` points to shared CLI session JSONL by
       `cliSessionId`; metadata-only directories are not treated as usage sources.
+    - Orca-managed Claude project directories (when **Include Orca local usage** is on in **Usage & Spend**, default on, and no single-account Claude config directory override is active): bounded, non-symlink discovery of `projects/` directories under `~/Library/Application Support/orca` on macOS (or `${XDG_CONFIG_HOME:-~/.config}/orca` on Linux), skipping caches, plugin helpers, and unrelated data stores.
+    - **Settings → Providers → Claude → Additional Claude config homes** (`claudeAdditionalConfigHomes` in `~/.codexbar/config.json`): optional list of extra `CLAUDE_CONFIG_DIR` or `projects` folders combined into local token/cost history and deduplicated by `message.id + requestId`. Does not change sign-in, quotas, or single-account directory mappings.
   - Supported pi-compatible sessions:
     - `~/.pi/agent/sessions/**/*.jsonl`
     - `~/.omp/agent/sessions/**/*.jsonl`

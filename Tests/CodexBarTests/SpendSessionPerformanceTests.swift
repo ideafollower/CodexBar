@@ -21,6 +21,7 @@ struct SpendSessionPerformanceTests {
             durationMilliseconds: 9000))
         for (provider, source) in [
             (UsageProvider.codex, SpendDashboardModel.SourceKind.native),
+            (.antigravity, .native),
             (.claude, .native),
             (.codex, .openCodex),
         ] {
@@ -30,7 +31,7 @@ struct SpendSessionPerformanceTests {
                 provider: provider,
                 source: source)
             let row = try #require(group.sessions.first)
-            if provider == .codex, source == .native {
+            if provider == .codex || provider == .antigravity, source == .native {
                 #expect(row.turnPerformance?.sampleCount == 1)
                 #expect(row.turnPerformance?.outputTokensPerSecond == 100)
                 #expect(row.turnPerformance?.medianDurationMilliseconds == 1000)
@@ -38,6 +39,69 @@ struct SpendSessionPerformanceTests {
                 #expect(row.turnPerformance == nil)
             }
         }
+    }
+
+    @Test
+    func `antigravity native performance works in dashboard and menu without tool source`() throws {
+        let now = try #require(CostUsageScanner.dateFromTimestamp("2026-05-10T12:00:00Z"))
+        let sample = try #require(CostUsageTurnPerformanceSample(
+            completedAt: now,
+            outputTokens: 250,
+            durationMilliseconds: 2500,
+            firstTokenMilliseconds: 300,
+            model: "gemini-3.1-pro",
+            reasoningEffort: "high",
+            inputTokens: 1000,
+            cachedInputTokens: 600))
+        let group = try Self.group(
+            now: now,
+            samples: [sample],
+            provider: .antigravity,
+            source: .native)
+        let row = try #require(group.sessions.first)
+        #expect(row.turnPerformance?.sampleCount == 1)
+        #expect(row.turnPerformance?.outputTokensPerSecond == 100)
+        #expect(row.usage.toolActivitySource == nil)
+        #expect(CostHistoryChartMenuView.showsLocalBreakdowns(provider: .antigravity))
+
+        let emptySnapshot = CostUsageTokenSnapshot(
+            sessionTokens: 100,
+            sessionCostUSD: 0.01,
+            last30DaysTokens: 100,
+            last30DaysCostUSD: 0.01,
+            daily: [],
+            sessions: [CostUsageSessionBreakdown(
+                sessionID: "agy-1",
+                lastActivity: now,
+                inputTokens: 50,
+                cachedInputTokens: 0,
+                outputTokens: 50,
+                totalTokens: 100,
+                requestCount: 1,
+                costUSD: 0.01,
+                modelBreakdowns: [],
+                turnPerformanceSamples: [])],
+            updatedAt: now)
+        let timedSnapshot = CostUsageTokenSnapshot(
+            sessionTokens: 100,
+            sessionCostUSD: 0.01,
+            last30DaysTokens: 100,
+            last30DaysCostUSD: 0.01,
+            daily: [],
+            sessions: [CostUsageSessionBreakdown(
+                sessionID: "agy-1",
+                lastActivity: now,
+                inputTokens: 50,
+                cachedInputTokens: 0,
+                outputTokens: 50,
+                totalTokens: 100,
+                requestCount: 1,
+                costUSD: 0.01,
+                modelBreakdowns: [],
+                turnPerformanceSamples: [sample])],
+            updatedAt: now)
+        #expect(SpendDashboardSource.snapshotRevision(emptySnapshot)
+            != SpendDashboardSource.snapshotRevision(timedSnapshot))
     }
 
     @Test

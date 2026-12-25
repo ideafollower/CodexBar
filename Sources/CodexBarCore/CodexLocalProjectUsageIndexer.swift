@@ -790,7 +790,13 @@ extension CodexLocalProjectUsageIndexer {
     }
 
     fileprivate static func stableScopeSignature(options: CostUsageScanner.Options) -> String {
-        "\(CodexLocalDataScope.resolve(options: options).identifier)|timeZone=\(options.calendar.timeZone.identifier)"
+        let scopeID = CodexLocalDataScope.resolve(options: options).identifier
+        let base = "\(scopeID)|timeZone=\(options.calendar.timeZone.identifier)"
+        guard !options.additionalCodexSessionsRoots.isEmpty else { return base }
+        let extraRoots = Set(options.additionalCodexSessionsRoots.map {
+            CostUsageScanner.codexPathKey($0.standardizedFileURL.resolvingSymlinksInPath())
+        }).sorted().joined(separator: "\0")
+        return "\(base)|additionalRoots=\(extraRoots)"
     }
 
     fileprivate static func dailyPoints(from totals: [String: Usage]) -> [CodexLocalUsageDailyPoint] {

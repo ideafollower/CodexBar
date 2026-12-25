@@ -1059,10 +1059,10 @@ extension CostHistoryChartMenuView {
         let models: [VisibleModelBreakdownFingerprint]
     }
 
-    /// Providers whose local session ledgers publish project and conversation rows.
+    /// Providers whose local session ledgers publish project and/or conversation rows.
     nonisolated static func showsLocalBreakdowns(provider: UsageProvider) -> Bool {
-        // Provider-specific by design: only Codex, Claude, and Pi session ledgers carry project/session rows.
-        provider == .codex || provider == .claude || provider == .pi
+        // Provider-specific by design: Codex, Claude, Pi, and Antigravity local ledgers carry session rows.
+        provider == .codex || provider == .claude || provider == .pi || provider == .antigravity
     }
 
     static func renderFingerprint(

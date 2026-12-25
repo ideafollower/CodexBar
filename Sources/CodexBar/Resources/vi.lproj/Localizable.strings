@@ -2666,3 +2666,10 @@
 "Grok Bot: %@ charged · %d request (%@)" = "Grok Bot: %1$@ đã tính phí · %2$d yêu cầu (%3$@)";
 "Grok Bot: %@ charged · %d requests (%@)" = "Grok Bot: %1$@ đã tính phí · %2$d yêu cầu (%3$@)";
 "Claude Code is signed out. Run `claude auth login`." = "Bạn đã đăng xuất khỏi Claude Code. Hãy chạy `claude auth login`.";
+
+/* Orca local usage & additional Claude config homes */
+"Include Orca local usage" = "Bao gồm mức dùng cục bộ từ Orca";
+"Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. Does not change sign-in or live quotas." = "Gộp mức dùng cục bộ của Antigravity, Codex và Claude do Orca ghi lại trên máy Mac này. Không thay đổi đăng nhập hay hạn mức trực tiếp.";
+"Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included, and Orca's default agy-sessions folder is included when \"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas." = "Tùy chọn. Chọn thêm thư mục Gemini (thường là .gemini; với T3 Code là thư mục hồ sơ chứa antigravity-acp) để gộp lịch sử token và chi phí cục bộ. Thư mục chính luôn được bao gồm, và thư mục agy-sessions mặc định của Orca được bao gồm khi bật “Bao gồm mức dùng cục bộ từ Orca” trong Sử dụng & Chi phí. Không ảnh hưởng đến đăng nhập hay hạn mức.";
+"Additional Claude config homes" = "Thư mục cấu hình Claude bổ sung";
+"Optional. Select extra Claude config directories (custom CLAUDE_CONFIG_DIR or projects folders) to combine local token and cost history. Does not change sign-in or quotas." = "Tùy chọn. Chọn thêm thư mục cấu hình Claude (CLAUDE_CONFIG_DIR tùy chỉnh hoặc thư mục projects) để gộp lịch sử token và chi phí cục bộ. Không ảnh hưởng đến đăng nhập hay hạn mức.";

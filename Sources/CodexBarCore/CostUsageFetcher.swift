@@ -121,26 +121,32 @@ public struct CostUsageFetcher: Sendable {
         now: Date = Date(),
         codexHomePath: String? = nil,
         historyDays: Int = 30,
-        calendar: Calendar? = nil) async -> CostUsageTokenSnapshot?
+        calendar: Calendar? = nil,
+        additionalCodexSessionsRoots: [URL] = []) async -> CostUsageTokenSnapshot?
     {
         await Self.loadCachedCodexTokenSnapshot(
             now: now,
             codexHomePath: codexHomePath,
             historyDays: historyDays,
-            scannerOptions: self.scannerOptions(calendar: calendar))
+            scannerOptions: self.scannerOptions(
+                calendar: calendar,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots))
     }
 
     package func loadCachedCodexTokenActivity(
         now: Date = Date(),
         codexHomePath: String? = nil,
         maximumDays: Int = 365,
-        calendar: Calendar? = nil) async -> CostUsageTokenActivityCache?
+        calendar: Calendar? = nil,
+        additionalCodexSessionsRoots: [URL] = []) async -> CostUsageTokenActivityCache?
     {
         await Self.loadCachedCodexTokenActivity(
             now: now,
             codexHomePath: codexHomePath,
             maximumDays: maximumDays,
-            scannerOptions: self.scannerOptions(calendar: calendar))
+            scannerOptions: self.scannerOptions(
+                calendar: calendar,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots))
     }
 
     package func loadCachedCodexTokenSnapshotResult(
@@ -152,7 +158,8 @@ public struct CostUsageFetcher: Sendable {
         calendar: Calendar? = nil,
         requireCompleteHistory: Bool = false,
         allowPartialNativeHistory: Bool = false,
-        environment: [String: String] = ProcessInfo.processInfo.environment) async -> CachedCodexTokenSnapshotResult?
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        additionalCodexSessionsRoots: [URL] = []) async -> CachedCodexTokenSnapshotResult?
     {
         await Self.loadCachedCodexTokenSnapshotResult(
             now: now,
@@ -164,7 +171,8 @@ public struct CostUsageFetcher: Sendable {
             allowPartialNativeHistory: allowPartialNativeHistory,
             scannerOptions: self.scannerOptions(
                 calendar: calendar,
-                includeOpenCodeLocalHistory: includeOpenCodeLocalHistory),
+                includeOpenCodeLocalHistory: includeOpenCodeLocalHistory,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots),
             environment: environment)
     }
 
@@ -173,7 +181,8 @@ public struct CostUsageFetcher: Sendable {
         now: Date = Date(),
         codexHomePath: String,
         historyDays: Int = 30,
-        calendar: Calendar? = nil) async -> CostUsageTokenSnapshot?
+        calendar: Calendar? = nil,
+        additionalCodexSessionsRoots: [URL] = []) async -> CostUsageTokenSnapshot?
     {
         await Self.loadCachedCodexTokenSnapshot(
             now: now,
@@ -182,21 +191,26 @@ public struct CostUsageFetcher: Sendable {
             allowScopedCodexHome: true,
             includePiSessions: false,
             includeQuotaSlices: false,
-            scannerOptions: self.scannerOptions(calendar: calendar))
+            scannerOptions: self.scannerOptions(
+                calendar: calendar,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots))
     }
 
     public func loadCachedCodexLocalProjectUsageSnapshot(
         now: Date = Date(),
         codexHomePath: String? = nil,
         historyDays: Int = 30,
-        hidePersonalInfo: Bool) async -> CodexLocalProjectUsageSnapshot?
+        hidePersonalInfo: Bool,
+        additionalCodexSessionsRoots: [URL] = []) async -> CodexLocalProjectUsageSnapshot?
     {
         await Self.loadCachedCodexLocalProjectUsageSnapshot(
             now: now,
             codexHomePath: codexHomePath,
             historyDays: historyDays,
             hidePersonalInfo: hidePersonalInfo,
-            scannerOptions: self.scannerOptions)
+            scannerOptions: self.scannerOptions(
+                calendar: nil,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots))
     }
 
     public func loadCodexLocalProjectUsageSnapshot(
@@ -205,7 +219,8 @@ public struct CostUsageFetcher: Sendable {
         codexHomePath: String? = nil,
         historyDays: Int = 30,
         hidePersonalInfo: Bool,
-        progress: (@Sendable (CodexLocalProjectUsageIndexProgress) -> Void)? = nil)
+        progress: (@Sendable (CodexLocalProjectUsageIndexProgress) -> Void)? = nil,
+        additionalCodexSessionsRoots: [URL] = [])
         async throws -> CodexLocalProjectUsageSnapshot
     {
         try await Self.loadCodexLocalProjectUsageSnapshot(
@@ -215,13 +230,18 @@ public struct CostUsageFetcher: Sendable {
             historyDays: historyDays,
             hidePersonalInfo: hidePersonalInfo,
             progress: progress,
-            scannerOptions: self.scannerOptions)
+            scannerOptions: self.scannerOptions(
+                calendar: nil,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots))
     }
 
     public func loadTokenSnapshot(
         provider: UsageProvider,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
+        claudeAdditionalConfigHomes: [String] = [],
+        includeOrcaSessions: Bool = false,
+        additionalCodexSessionsRoots: [URL] = [],
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -236,10 +256,29 @@ public struct CostUsageFetcher: Sendable {
         bypassScannerDebounce: Bool = false,
         calendar: Calendar? = nil) async throws -> CostUsageTokenSnapshot
     {
-        try await Self.loadTokenSnapshot(
+        let resolvedCodexExtraRoots = Self.resolvedAdditionalCodexSessionsRoots(
+            provider: provider,
+            codexHomePath: codexHomePath,
+            environment: environment,
+            includeOrcaSessions: includeOrcaSessions,
+            explicitRoots: additionalCodexSessionsRoots)
+        var options = self.scannerOptions(
+            calendar: calendar,
+            additionalCodexSessionsRoots: resolvedCodexExtraRoots)
+        if Self.usesClaudeProjectsRoots(provider),
+           options?.claudeProjectsRoots == nil
+        {
+            options = options ?? CostUsageScanner.Options()
+            options?.claudeProjectsRoots = ClaudeConfigPaths.costProjectsRoots(
+                environment: environment,
+                includeOrcaSessions: includeOrcaSessions,
+                additionalConfigHomes: claudeAdditionalConfigHomes)
+        }
+        return try await Self.loadTokenSnapshot(
             provider: provider,
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
+            includeOrcaSessions: includeOrcaSessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -252,15 +291,18 @@ public struct CostUsageFetcher: Sendable {
             bypassScannerDebounce: bypassScannerDebounce,
             piWorkingDirectories: piWorkingDirectories,
             piSessionProcessContexts: piSessionProcessContexts,
-            scannerOptions: self.scannerOptions(calendar: calendar))
+            scannerOptions: options)
     }
 
     package func loadTokenResult(
         provider: UsageProvider,
         claudeConfigDirectory: String? = nil,
         claudeCostDeclarations: [ClaudeCostDeclaration] = [],
+        claudeAdditionalConfigHomes: [String] = [],
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
+        includeOrcaSessions: Bool = false,
+        additionalCodexSessionsRoots: [URL] = [],
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -277,7 +319,16 @@ public struct CostUsageFetcher: Sendable {
         calendar: Calendar? = nil,
         reportContext: CostUsageReportContext = .regular) async throws -> CostUsageTokenResult
     {
-        var options = self.scannerOptions(calendar: calendar, includeOpenCodeLocalHistory: includeOpenCodeLocalHistory)
+        let resolvedCodexExtraRoots = Self.resolvedAdditionalCodexSessionsRoots(
+            provider: provider,
+            codexHomePath: codexHomePath,
+            environment: environment,
+            includeOrcaSessions: includeOrcaSessions,
+            explicitRoots: additionalCodexSessionsRoots)
+        var options = self.scannerOptions(
+            calendar: calendar,
+            includeOpenCodeLocalHistory: includeOpenCodeLocalHistory,
+            additionalCodexSessionsRoots: resolvedCodexExtraRoots)
         // Provider-specific by design: Claude account claims partition only the existing combined transcript scan.
         if provider == .claude, claudeConfigDirectory == nil, !claudeCostDeclarations.isEmpty {
             options = options ?? CostUsageScanner.Options()
@@ -292,11 +343,20 @@ public struct CostUsageFetcher: Sendable {
             }
             options = options ?? CostUsageScanner.Options()
             options?.claudeProjectsRoots = roots
+        } else if Self.usesClaudeProjectsRoots(provider),
+                  options?.claudeProjectsRoots == nil
+        {
+            options = options ?? CostUsageScanner.Options()
+            options?.claudeProjectsRoots = ClaudeConfigPaths.costProjectsRoots(
+                environment: environment,
+                includeOrcaSessions: includeOrcaSessions,
+                additionalConfigHomes: claudeAdditionalConfigHomes)
         }
         return try await Self.loadTokenResult(
             provider: provider,
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
+            includeOrcaSessions: includeOrcaSessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -311,6 +371,30 @@ public struct CostUsageFetcher: Sendable {
             piSessionProcessContexts: piSessionProcessContexts,
             scannerOptions: options,
             reportContext: reportContext)
+    }
+
+    private static func usesClaudeProjectsRoots(_ provider: UsageProvider) -> Bool {
+        // Provider-specific by design: Claude and Vertex AI share the local Claude projects transcript roots.
+        provider == .claude || provider == .vertexai
+    }
+
+    private static func resolvedAdditionalCodexSessionsRoots(
+        provider: UsageProvider,
+        codexHomePath: String?,
+        environment: [String: String],
+        includeOrcaSessions: Bool,
+        explicitRoots: [URL]) -> [URL]
+    {
+        if !explicitRoots.isEmpty {
+            return explicitRoots
+        }
+        // Provider-specific by design: only ambient Codex scans opt into Orca's codex-runtime-home roots.
+        guard provider == .codex,
+              includeOrcaSessions,
+              codexHomePath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
+              environment["CODEX_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false
+        else { return [] }
+        return OrcaLocalPaths.codexSessionsRoots(environment: environment)
     }
 
     @available(*, deprecated, message: "Codex token-cost scans are uncapped; this limit is ignored.")
@@ -339,11 +423,18 @@ public struct CostUsageFetcher: Sendable {
     }
 
     private func scannerOptions(
-        calendar: Calendar?, includeOpenCodeLocalHistory: Bool = false) -> CostUsageScanner.Options?
+        calendar: Calendar?,
+        includeOpenCodeLocalHistory: Bool = false,
+        additionalCodexSessionsRoots: [URL] = []) -> CostUsageScanner.Options?
     {
-        guard calendar != nil || self.scannerOptions != nil || includeOpenCodeLocalHistory else { return nil }
+        guard calendar != nil || self.scannerOptions != nil
+            || includeOpenCodeLocalHistory || !additionalCodexSessionsRoots.isEmpty
+        else { return nil }
         var options = self.scannerOptions ?? CostUsageScanner.Options()
         options.includeOpenCodeLocalHistory = includeOpenCodeLocalHistory
+        if !additionalCodexSessionsRoots.isEmpty {
+            options.additionalCodexSessionsRoots = additionalCodexSessionsRoots
+        }
         if let calendar {
             options.calendar = calendar
         }
@@ -356,11 +447,15 @@ public struct CostUsageFetcher: Sendable {
         historyDays: Int? = nil,
         now: Date = Date(),
         includeOpenCodeLocalHistory: Bool = false,
-        environment: [String: String] = ProcessInfo.processInfo.environment) async -> CodexScanCatchUpStatus
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        additionalCodexSessionsRoots: [URL] = []) async -> CodexScanCatchUpStatus
     {
         // Provider-specific by design: Codex exposes bounded background catch-up for its incremental JSONL scanner.
         let options = Self.resolvedScannerOptions(
-            self.scannerOptions(calendar: calendar, includeOpenCodeLocalHistory: includeOpenCodeLocalHistory),
+            self.scannerOptions(
+                calendar: calendar,
+                includeOpenCodeLocalHistory: includeOpenCodeLocalHistory,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots),
             provider: .codex,
             codexHomePath: codexHomePath)
         return await (try? CostUsageScanExecutor.run { checkCancellation in
@@ -377,11 +472,15 @@ public struct CostUsageFetcher: Sendable {
         scanDurationPerRefresh: TimeInterval? = nil,
         calendar: Calendar? = nil,
         includeOpenCodeLocalHistory: Bool = false,
-        environment: [String: String] = ProcessInfo.processInfo.environment)
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        additionalCodexSessionsRoots: [URL] = [])
         async throws -> CostUsageScanExecutor.TimedResult<CodexScanCatchUpStatus>
     {
         var options = Self.resolvedScannerOptions(
-            self.scannerOptions(calendar: calendar, includeOpenCodeLocalHistory: includeOpenCodeLocalHistory),
+            self.scannerOptions(
+                calendar: calendar,
+                includeOpenCodeLocalHistory: includeOpenCodeLocalHistory,
+                additionalCodexSessionsRoots: additionalCodexSessionsRoots),
             provider: .codex, // Provider-specific by design: this catch-up operation is owned by Codex's ledger.
             codexHomePath: codexHomePath)
         options.forceRescan = false
@@ -475,6 +574,7 @@ public struct CostUsageFetcher: Sendable {
         provider: UsageProvider,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
+        includeOrcaSessions: Bool = false,
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -497,6 +597,7 @@ public struct CostUsageFetcher: Sendable {
             provider: provider,
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
+            includeOrcaSessions: includeOrcaSessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -520,6 +621,7 @@ public struct CostUsageFetcher: Sendable {
         provider: UsageProvider,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
+        includeOrcaSessions: Bool = false,
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -626,7 +728,10 @@ public struct CostUsageFetcher: Sendable {
         // Provider-specific by design: Antigravity uses recognized local stores without generic pricing or cache scans.
         if provider == .antigravity {
             return try await localResult(self.loadPricedAntigravityLocalSnapshot(
-                context: .init(environment: environment, additionalProfileHomes: antigravityAdditionalProfileHomes),
+                context: .init(
+                    environment: environment,
+                    additionalProfileHomes: antigravityAdditionalProfileHomes,
+                    includeOrcaSessions: includeOrcaSessions),
                 historyDays: clampedHistoryDays,
                 calendar: fallbackCalendar,
                 pricing: pricing(
@@ -1082,7 +1187,7 @@ public struct CostUsageFetcher: Sendable {
             report.sessions,
             projects: report.projects,
             projectSessionIDs: report.projectSessionIDs,
-            sessionsRoot: CostUsageScanner.codexSessionsRoots(options: options.scanOptions).first,
+            sessionsRoots: CostUsageScanner.codexSessionsRoots(options: options.scanOptions),
             environment: options.environment)
         let hasGap = report.coverage == .settledMissingParent
         return LocalTokenScanReport(
@@ -1109,11 +1214,38 @@ public struct CostUsageFetcher: Sendable {
             CodexThreadMetadataReader(databaseURL: $0).projectMetadata(for: $1, sessionIDs: $2)
         }) -> (projects: [CostUsageProjectBreakdown], sessions: [CostUsageSessionBreakdown])
     {
+        self.codexBreakdownsWithMetadata(
+            sessions,
+            projects: projects,
+            projectSessionIDs: projectSessionIDs,
+            sessionsRoots: sessionsRoot.map { [$0] } ?? [],
+            environment: environment,
+            fileManager: fileManager,
+            projectMetadataLookup: projectMetadataLookup)
+    }
+
+    /// Refresh presentation metadata across the primary and any additional Codex session homes.
+    static func codexBreakdownsWithMetadata(
+        _ sessions: [CostUsageSessionBreakdown],
+        projects: [CostUsageProjectBreakdown] = [],
+        projectSessionIDs: [String: Set<String>] = [:],
+        sessionsRoots: [URL],
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        fileManager: FileManager = .default,
+        projectMetadataLookup: (URL, Set<String>, Set<String>) -> CodexThreadMetadataReader.ProjectMetadata = {
+            CodexThreadMetadataReader(databaseURL: $0).projectMetadata(for: $1, sessionIDs: $2)
+        }) -> (projects: [CostUsageProjectBreakdown], sessions: [CostUsageSessionBreakdown])
+    {
         var result = (projects: projects, sessions: sessions)
         guard !projects.isEmpty || !sessions.isEmpty,
-              let sessionsRoot, sessionsRoot.lastPathComponent == "sessions"
+              let sessionsRoot = sessionsRoots.first, sessionsRoot.lastPathComponent == "sessions"
         else { return result }
-        let home = sessionsRoot.deletingLastPathComponent()
+        let primaryHome = sessionsRoot.deletingLastPathComponent().standardizedFileURL
+        let extraHomeIndices = Self.extraCodexHomeSessionIndices(
+            sessions: sessions,
+            sessionsRoots: sessionsRoots,
+            primaryHome: primaryHome)
+        let home = primaryHome
         let projectlessMetadata = CodexProjectlessWorkspaceMetadata.load(codexHomeDirectory: home)
         var databasesByWorkingDirectory: [String?: URL] = [:]
         var databasesBySQLiteHome: [URL: URL] = [:]
@@ -1187,12 +1319,80 @@ public struct CostUsageFetcher: Sendable {
                 }
             }
         }
+        if !extraHomeIndices.isEmpty {
+            Self.applyExtraCodexHomeMetadata(
+                into: &result.sessions,
+                extraHomeIndices: extraHomeIndices,
+                fileManager: fileManager,
+                projectMetadataLookup: projectMetadataLookup)
+        }
         return Self.codexBreakdownsWithProjectlessMetadata(
             projects: result.projects,
             sessions: result.sessions,
             projectSessionIDs: projectSessionIDs,
             metadata: projectlessMetadata,
             assignedSessionIDs: assignedSessionIDs)
+    }
+
+    private static func extraCodexHomeSessionIndices(
+        sessions: [CostUsageSessionBreakdown],
+        sessionsRoots: [URL],
+        primaryHome: URL) -> [URL: [Int]]
+    {
+        let rootHomes: [(rootPath: String, home: URL)] = sessionsRoots.compactMap { root in
+            let component = root.lastPathComponent
+            guard component == "sessions" || component == "archived_sessions" else { return nil }
+            let resolvedRoot = root.standardizedFileURL.resolvingSymlinksInPath().path
+            let home = root.deletingLastPathComponent().standardizedFileURL
+            return (resolvedRoot, home)
+        }
+        guard rootHomes.contains(where: { $0.home != primaryHome }) else { return [:] }
+        var grouped: [URL: [Int]] = [:]
+        for index in sessions.indices {
+            guard let filePath = sessions[index].toolActivitySource?.fileURL
+                .standardizedFileURL.resolvingSymlinksInPath().path
+            else { continue }
+            if let match = rootHomes.first(where: {
+                filePath == $0.rootPath || filePath.hasPrefix($0.rootPath + "/")
+            }), match.home != primaryHome {
+                grouped[match.home, default: []].append(index)
+            }
+        }
+        return grouped
+    }
+
+    private static func applyExtraCodexHomeMetadata(
+        into sessions: inout [CostUsageSessionBreakdown],
+        extraHomeIndices: [URL: [Int]],
+        fileManager: FileManager,
+        projectMetadataLookup: (URL, Set<String>, Set<String>) -> CodexThreadMetadataReader.ProjectMetadata)
+    {
+        // Enrich sessions belonging to additional Codex homes (such as Orca's codex-runtime-home)
+        // from their own state_<N>.sqlite and session_index.jsonl files.
+        for (extraHome, indices) in extraHomeIndices {
+            let extraIDs = Set(indices.map { sessions[$0].sessionID })
+            let extraIndexed = CodexThreadMetadataReader.indexedThreadNames(
+                codexHomeDirectory: extraHome, sessionIDs: extraIDs)
+            let extraDB = CodexThreadMetadataReader.databaseURL(
+                sqliteHomeDirectory: extraHome, fileManager: fileManager)
+            let extraMetadata = CodexThreadMetadataReader(databaseURL: extraDB).metadata(
+                for: extraIDs, indexedNames: extraIndexed)
+            let extraPaths = Set(indices.compactMap { sessions[$0].workingDirectory })
+            let extraProjectMeta = extraPaths.isEmpty
+                ? nil
+                : projectMetadataLookup(extraDB, extraPaths, [])
+            for index in indices {
+                let session = sessions[index]
+                if let title = extraMetadata[session.sessionID]?.title {
+                    sessions[index] = session.withTitle(title)
+                }
+                if let path = session.workingDirectory,
+                   let name = extraProjectMeta?.names[path]
+                {
+                    sessions[index].projectName = name
+                }
+            }
+        }
     }
 
     private static func codexReportView(
@@ -1519,7 +1719,7 @@ public struct CostUsageFetcher: Sendable {
                         history.sessions,
                         projects: history.projects,
                         projectSessionIDs: history.projectSessionIDs,
-                        sessionsRoot: roots.first,
+                        sessionsRoots: roots,
                         environment: environment)
                 }
                 // The first update after a launch can show the same history if no session changed meanwhile.
@@ -1777,12 +1977,17 @@ public struct CostUsageFetcher: Sendable {
         calendar: Calendar = .current,
         pricingCacheRoot: URL?) async throws -> CostUsageTokenSnapshot?
     {
+        let period = CostReportingPeriod.rolling(days: historyDays)
+        let bounds = period.bounds(now: now, calendar: calendar)
+        let sessionWindow = CostUsageLocalDay.key(from: bounds.lowerBound, calendar: calendar)
+            ... CostUsageLocalDay.key(from: bounds.upperBound, calendar: calendar)
         let reportResult = try await CostUsageScanExecutor.run { checkCancellation in
             try AntigravityLocalReader.makeDailyReportWithStatus(
                 context: context,
                 calendar: calendar,
                 estimateCost: true,
                 pricingCacheRoot: pricingCacheRoot,
+                sessionWindow: sessionWindow,
                 checkCancellation: checkCancellation)
         }
         // A scan can be partial when an old Antigravity database has a missing WAL sidecar or the
@@ -1807,7 +2012,9 @@ public struct CostUsageFetcher: Sendable {
             // bound, which is what separates "read part of it" from "could not read it".
             historyCoverageIsEstablished: reportResult.isComplete,
             historyScanIsPartial: !reportResult.isComplete,
-            costProvenance: daily.summary?.totalCostUSD == nil ? .unknown : .listPriceEstimate)
+            costProvenance: daily.summary?.totalCostUSD == nil ? .unknown : .listPriceEstimate,
+            sessions: reportResult.sessions,
+            detailsAreComplete: reportResult.isComplete)
     }
 
     private static func windowedDailyReport(

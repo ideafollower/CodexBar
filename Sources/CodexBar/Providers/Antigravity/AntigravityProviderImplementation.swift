@@ -144,9 +144,10 @@ struct AntigravityProviderImplementation: ProviderImplementation {
         [ProviderSettingsDirectoryListDescriptor(
             id: "antigravity-profile-homes",
             title: "Additional Gemini profile homes",
-            subtitle: "Optional. Select each profile's Gemini folder (usually .gemini; for T3 Code, " +
-                "the profile folder containing antigravity-acp) to combine local token and cost history. " +
-                "The primary home is always included. Does not change sign-in or quotas.",
+            subtitle: "Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile " +
+                "folder containing antigravity-acp) to combine local token and cost history. The primary " +
+                "home is always included, and Orca's default agy-sessions folder is included when " +
+                "\"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas.",
             binding: context.binding(\.antigravityAdditionalProfileHomes))]
     }
 }

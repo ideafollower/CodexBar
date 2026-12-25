@@ -474,6 +474,8 @@ Every participating CLI must support schema 2. This opt-in mode does not change 
     - `~/.codex/sessions/YYYY/MM/DD/*.jsonl` and `rollout-*.jsonl.zst`
     - `~/.codex/archived_sessions/*.jsonl` and `rollout-*.jsonl.zst` (flat; date inferred from filename when present)
     - Or `$CODEX_HOME/sessions/...` + `$CODEX_HOME/archived_sessions/...` if `CODEX_HOME` is set.
+    - Orca isolated runtime homes (when **Include Orca local usage** is on in **Usage & Spend**, default on, and no managed/profile home or explicit `CODEX_HOME` is active):
+      - `~/Library/Application Support/orca/codex-runtime-home/home/{sessions,archived_sessions}` and `codex-runtime-home/{sessions,archived_sessions}` on macOS (or `${XDG_CONFIG_HOME:-~/.config}/orca/...` on Linux), skipping symlinks and deduplicating within the shared ambient Codex store alongside `~/.codex`. Thread titles also read sibling `state_<N>.sqlite` and `session_index.jsonl` files in the Orca runtime home.
     - `sessions` and `archived_sessions` may each be symlinked to another directory or disk, including flat and legacy nested logs. The archive sibling is selected from the configured home before resolving either link; nested directory links are not recursively followed. Links to single session files count as part of the folder that contains them. Existing incomplete linked-root inventories are rediscovered without clearing saved history.
   - Supported pi-compatible sessions:
     - `~/.pi/agent/sessions/**/*.jsonl`

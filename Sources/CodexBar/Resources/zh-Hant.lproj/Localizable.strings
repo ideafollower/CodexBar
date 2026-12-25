@@ -2641,3 +2641,10 @@
 "Grok Bot: %@ charged · %d request (%@)" = "Grok Bot：%1$@ 已計費 · %2$d 次請求（%3$@）";
 "Grok Bot: %@ charged · %d requests (%@)" = "Grok Bot：%1$@ 已計費 · %2$d 次請求（%3$@）";
 "Claude Code is signed out. Run `claude auth login`." = "Claude Code 已登出。請執行 `claude auth login`。";
+
+/* Orca local usage & additional Claude config homes */
+"Include Orca local usage" = "包含 Orca 本機用量";
+"Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. Does not change sign-in or live quotas." = "合併此 Mac 上由 Orca 記錄的 Antigravity、Codex 與 Claude 本機會話用量，不會影響登入狀態或即時配額。";
+"Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included, and Orca's default agy-sessions folder is included when \"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas." = "選用設定。選取額外的 Gemini 資料夾（通常為 .gemini；T3 Code 則選取包含 antigravity-acp 的設定檔資料夾），以合併本機 Token 用量與費用紀錄。預設主目錄始終包含在內，在「用量與花費」中開啟「包含 Orca 本機用量」時會自動納入 Orca 預設的 agy-sessions 資料夾。不會影響登入或配額。";
+"Additional Claude config homes" = "額外的 Claude 設定目錄";
+"Optional. Select extra Claude config directories (custom CLAUDE_CONFIG_DIR or projects folders) to combine local token and cost history. Does not change sign-in or quotas." = "選用設定。選取額外的 Claude 設定目錄（自訂 CLAUDE_CONFIG_DIR 或 projects 資料夾）以合併本機 Token 用量與費用紀錄。不會影響登入或配額。";

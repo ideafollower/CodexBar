@@ -1137,6 +1137,8 @@
 "Unmetered" = "未计量";
 "Estimated" = "估算";
 "Other models" = "其他模型";
+"Include Orca local usage" = "包含 Orca 本地用量";
+"Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. Does not change sign-in or live quotas." = "合并本机 Orca 记录的 Antigravity、Codex 与 Claude 本地会话用量，不影响登录状态或实时配额。";
 "Include OpenCodex usage logs" = "纳入 OpenCodex 用量日志";
 "Hide native Codex when OpenCodex is present" = "存在 OpenCodex 时隐藏原生 Codex";
 "Export JSON" = "导出 JSON";
@@ -2115,6 +2117,9 @@
 "Add folder…" = "添加文件夹…";
 "Additional Gemini profile homes" = "额外的 Gemini 配置主目录";
 "Optional. Select each profile's Gemini folder (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included. Does not change sign-in or quotas." = "可选。选择各配置的 Gemini 文件夹（通常为 .gemini；T3 Code 则选择包含 antigravity-acp 的配置目录），合并本地 Token 用量和费用历史。默认主目录始终包含在内，不影响登录或配额。";
+"Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included, and Orca's default agy-sessions folder is included when \"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas." = "可选。选择额外的 Gemini 文件夹（通常为 .gemini；T3 Code 则选择包含 antigravity-acp 的配置目录），合并本地 Token 用量和费用历史。默认主目录始终包含在内，在 Usage & Spend 中开启「包含 Orca 本地用量」时会自动纳入 Orca 默认的 agy-sessions 目录。不影响登录或配额。";
+"Additional Claude config homes" = "额外的 Claude 配置目录";
+"Optional. Select extra Claude config directories (custom CLAUDE_CONFIG_DIR or projects folders) to combine local token and cost history. Does not change sign-in or quotas." = "可选。选择额外的 Claude 配置目录（自定义 CLAUDE_CONFIG_DIR 或 projects 目录）以合并本地 Token 用量和费用历史。不影响登录或配额。";
 
 /* Selected browser profile */
 "Browser profile" = "浏览器配置文件";

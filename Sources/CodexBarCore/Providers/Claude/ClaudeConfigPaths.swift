@@ -23,7 +23,9 @@ public enum ClaudeConfigPaths {
         environment: [String: String],
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default,
-        workingDirectory: URL? = nil) -> [URL]
+        workingDirectory: URL? = nil,
+        includeOrcaSessions: Bool = false,
+        additionalConfigHomes: [String] = []) -> [URL]
     {
         if let directory = self.nonemptyLiteral(accountConfigDirectory) {
             return [self.directoryURL(directory, workingDirectory: workingDirectory)
@@ -64,8 +66,42 @@ public enum ClaudeConfigPaths {
                 }
             }
         }
+
+        if includeOrcaSessions {
+            roots.append(contentsOf: OrcaLocalPaths.claudeProjectsRoots(
+                environment: pathEnvironment,
+                homeDirectory: ownerHome,
+                fileManager: fileManager))
+        }
+
+        for raw in additionalConfigHomes {
+            guard let resolved = self.resolvedAdditionalConfigHome(raw, ownerHome: ownerHome) else { continue }
+            var isDirectory: ObjCBool = false
+            if resolved.lastPathComponent == "projects",
+               fileManager.fileExists(atPath: resolved.path, isDirectory: &isDirectory),
+               isDirectory.boolValue
+            {
+                roots.append(resolved)
+            } else {
+                roots.append(resolved.appendingPathComponent("projects", isDirectory: true))
+            }
+        }
+
         var seen: Set<String> = []
         return roots.map(\.standardizedFileURL).filter { seen.insert($0.resolvingSymlinksInPath().path).inserted }
+    }
+
+    private static func resolvedAdditionalConfigHome(_ raw: String, ownerHome: URL) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("\0") else { return nil }
+        if trimmed == "~" {
+            return ownerHome.standardizedFileURL
+        }
+        if trimmed.hasPrefix("~/") {
+            return ownerHome.appendingPathComponent(String(trimmed.dropFirst(2)), isDirectory: true).standardizedFileURL
+        }
+        guard trimmed.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: trimmed, isDirectory: true).standardizedFileURL
     }
 
     public static func accountConfigURL(

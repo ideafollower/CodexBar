@@ -2679,7 +2679,7 @@ struct ProviderArchitectureGatekeeperTests {
             expectedProviderIDs: ["antigravity", "claude", "codex", "vertexai"],
             expectedReferenceCount: 6,
             expectedReferenceFingerprint: [
-                "codex@0", "antigravity@10", "claude@15", "vertexai@18", "claude@19", "codex@21",
+                "codex@0", "antigravity@10", "claude@16", "vertexai@19", "claude@20", "codex@22",
             ],
             reason: "History scopes include Antigravity homes, mapped Claude roots, Vertex fallback, and Codex ownership."),
         AllowedProviderConstruct(
@@ -2906,11 +2906,13 @@ struct ProviderArchitectureGatekeeperTests {
             reason: "This exact CLI construct preserves the provider-specific command and output contract."),
         AllowedProviderConstruct(
             path: "Sources/CodexBarCLI/CLICostCommand.swift",
-            anchor: "static let costGroupingProviders: Set<UsageProvider> = [.codex, .claude, .pi]",
-            expectedProviderIDs: ["claude", "codex", "pi"],
-            expectedReferenceCount: 3,
-            expectedReferenceFingerprint: ["claude@0", "codex@0", "pi@0"],
-            reason: "Only the Codex, Claude, and Pi local ledgers currently publish project and session attribution."),
+            anchor: "static let costProjectGroupingProviders: Set<UsageProvider> = [.codex, .claude, .pi]",
+            expectedProviderIDs: ["antigravity", "claude", "codex", "pi"],
+            expectedReferenceCount: 7,
+            expectedReferenceFingerprint: [
+                "claude@0", "codex@0", "pi@0", "antigravity@3", "claude@3", "codex@3", "pi@3",
+            ],
+            reason: "Codex, Claude, and Pi publish project and session attribution; Antigravity publishes local session attribution."),
         AllowedProviderConstruct(
             path: "Sources/CodexBarCLI/CLICostCommand.swift",
             anchor: "guard provider == .cursor else { return nil }",
@@ -2980,10 +2982,17 @@ struct ProviderArchitectureGatekeeperTests {
             path: "Sources/CodexBarCore/CostUsageFetcher.swift",
             occurrence: 1,
             anchor: "if provider == .antigravity {",
-            expectedProviderIDs: ["antigravity", "grok", "opencodego"],
-            expectedReferenceCount: 3,
-            expectedReferenceFingerprint: ["antigravity@0", "grok@11", "opencodego@21"],
-            reason: "Antigravity, Grok and OpenCode Go each have a dedicated local history reader."),
+            expectedProviderIDs: ["antigravity"],
+            expectedReferenceCount: 1,
+            expectedReferenceFingerprint: ["antigravity@0"],
+            reason: "Antigravity uses a dedicated local history reader."),
+        AllowedProviderConstruct(
+            path: "Sources/CodexBarCore/CostUsageFetcher.swift",
+            anchor: "if provider == .grok {",
+            expectedProviderIDs: ["grok", "opencodego"],
+            expectedReferenceCount: 2,
+            expectedReferenceFingerprint: ["grok@0", "opencodego@10"],
+            reason: "Grok and OpenCode Go each have a dedicated local history reader."),
         AllowedProviderConstruct(
             path: "Sources/CodexBarCore/CostUsageFetcher.swift",
             anchor: "provider == .claude || (provider == .codex && options.shouldMergePiUsage)",

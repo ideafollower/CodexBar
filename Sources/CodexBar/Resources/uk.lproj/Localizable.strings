@@ -2665,3 +2665,10 @@
 "Grok Bot: %@ charged · %d request (%@)" = "Grok Bot: %1$@ списано · %2$d запит (%3$@)";
 "Grok Bot: %@ charged · %d requests (%@)" = "Grok Bot: %1$@ списано · %2$d запитів (%3$@)";
 "Claude Code is signed out. Run `claude auth login`." = "Ви вийшли з Claude Code. Виконайте `claude auth login`.";
+
+/* Orca local usage & additional Claude config homes */
+"Include Orca local usage" = "Враховувати локальне використання Orca";
+"Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. Does not change sign-in or live quotas." = "Об’єднує локальне використання Antigravity, Codex і Claude, записане Orca на цьому Mac. Не змінює вхід в акаунт або поточні квоти.";
+"Optional. Select extra Gemini folders (usually .gemini; for T3 Code, the profile folder containing antigravity-acp) to combine local token and cost history. The primary home is always included, and Orca's default agy-sessions folder is included when \"Include Orca local usage\" is on in Usage & Spend. Does not change sign-in or quotas." = "Необов’язково. Виберіть додаткові папки Gemini (зазвичай .gemini; для T3 Code — папку профілю з antigravity-acp), щоб об’єднати локальну історію токенів і витрат. Основний домашній каталог завжди враховується, а стандартна папка agy-sessions з Orca додається, коли в розділі «Використання та витрати» увімкнено «Враховувати локальне використання Orca». Не змінює вхід або квоти.";
+"Additional Claude config homes" = "Додаткові каталоги конфігурації Claude";
+"Optional. Select extra Claude config directories (custom CLAUDE_CONFIG_DIR or projects folders) to combine local token and cost history. Does not change sign-in or quotas." = "Необов’язково. Виберіть додаткові каталоги конфігурації Claude (користувацький CLAUDE_CONFIG_DIR або папки projects), щоб об’єднати локальну історію токенів і витрат. Не змінює вхід або квоти.";

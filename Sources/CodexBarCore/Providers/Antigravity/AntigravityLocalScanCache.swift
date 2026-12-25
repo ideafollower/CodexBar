@@ -26,7 +26,7 @@ extension AntigravityLocalReader {
 
     private struct ScanCacheHeader: Codable {
         // Bump when parsing or timestamp-recovery semantics change. Prices are resolved after loading.
-        var version = 1
+        var version = 2
         let roots: [String]
         let limits: Limits
         // Scheduling only: completeness is always derived from current source stamps and validated results.

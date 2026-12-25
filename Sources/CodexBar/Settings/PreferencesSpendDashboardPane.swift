@@ -465,6 +465,12 @@ struct SpendDashboardPane: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
             if self.settings.costUsageEnabled {
+                Toggle(L("Include Orca local usage"), isOn: self.$settings.orcaLocalHistoryEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help(L(
+                        "Combine local Antigravity, Codex, and Claude usage recorded by Orca on this Mac. " +
+                            "Does not change sign-in or live quotas."))
                 Toggle(L("Include OpenCodex usage logs"), isOn: self.$settings.openCodexUsageLogsEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)

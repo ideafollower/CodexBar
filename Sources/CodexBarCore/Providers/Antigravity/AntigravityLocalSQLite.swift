@@ -6,6 +6,8 @@ import CSQLite3
 #endif
 
 extension AntigravityLocalReader {
+    private static let llmGenerationStepType = 15
+
     static func readDatabases(_ paths: [URL], budget: Budget) throws -> SourceResult {
         var result = SourceResult()
         for url in paths {
@@ -83,7 +85,7 @@ extension AntigravityLocalReader {
     }
     #endif
 
-    private enum OpenMode {
+    enum OpenMode {
         /// Ordinary read-only access with WAL read-mark coordination through the sidecars.
         case readOnly
         /// Lock-free access to the main database file alone. Never creates or touches sidecars.
@@ -123,7 +125,7 @@ extension AntigravityLocalReader {
 
     #if canImport(SQLite3) || canImport(CSQLite3)
     /// Opens the database for the given mode. A failed open leaves no handle behind.
-    private static func openDatabase(
+    static func openDatabase(
         _ url: URL,
         mode: OpenMode,
         budget: Budget) -> (status: Int32, database: OpaquePointer?)
@@ -246,42 +248,15 @@ extension AntigravityLocalReader {
         let session = url.deletingPathExtension().lastPathComponent
         var rows = try self.readRows(activeStatement, session: session, progress: progress)
         if !rows.pendingTimestampRows.isEmpty {
-            // Positional recovery is safe only when every generation row participated in the occurrence list.
-            // A malformed row can still carry a reused step UUID, so partial primary scans must not realign later rows.
-            guard rows.source.isComplete else { return DatabaseAttempt(rows.source) }
             // Release the gen_metadata cursor before the optional steps pass reuses the same snapshot.
             sqlite3_finalize(activeStatement)
             statement = nil
-            let hasSteps = try self.inspectSQLiteTableSupport(
-                database, table: "steps", payloadColumn: "metadata", budget: budget) == .supported
-            if let failure = progress.failure {
-                throw failure
-            }
-            if hasSteps {
-                var neededStepOccurrences: [String: [StepOccurrence]] = [:]
-                for stepUUID in Set(rows.pendingTimestampRows.map(\.stepUUID)) {
-                    neededStepOccurrences[stepUUID] = rows.stepOccurrences[stepUUID] ?? []
-                }
-                let stepScan = try self.readStepTimestamps(
-                    database,
-                    neededStepOccurrences: neededStepOccurrences,
-                    progress: progress)
-                guard stepScan.isComplete,
-                      self.embeddedTimestampsAgree(neededStepOccurrences, with: stepScan, botIDUses: rows.botIDUses)
-                else {
-                    rows.source.isComplete = false
-                    return DatabaseAttempt(rows.source)
-                }
-                let recoveredCount = self.appendRecoveredEvents(
-                    to: &rows,
-                    session: session,
-                    stepScan: stepScan)
-                if recoveredCount < rows.pendingTimestampRows.count {
-                    rows.source.isComplete = false
-                }
-            } else {
-                rows.source.isComplete = false
-            }
+            try self.resolvePendingStepTimestamps(
+                database,
+                session: session,
+                rows: &rows,
+                budget: budget,
+                progress: progress)
         }
         return DatabaseAttempt(rows.source)
         #else
@@ -290,9 +265,58 @@ extension AntigravityLocalReader {
     }
 
     #if canImport(SQLite3) || canImport(CSQLite3)
+    private static func resolvePendingStepTimestamps(
+        _ database: OpaquePointer,
+        session: String,
+        rows: inout ParsedRows,
+        budget: Budget,
+        progress: SQLProgress) throws
+    {
+        // Positional recovery is safe only when every generation row participated in the occurrence list.
+        // A malformed row can still carry a reused step UUID, so partial primary scans must not realign later rows.
+        guard rows.source.isComplete else { return }
+        let stepsInspection = try self.inspectSQLiteTable(
+            database, table: "steps", payloadColumn: "metadata", budget: budget)
+        if let failure = progress.failure {
+            throw failure
+        }
+        guard stepsInspection.support == .supported else {
+            rows.source.isComplete = false
+            return
+        }
+        var neededStepOccurrences: [String: [StepOccurrence]] = [:]
+        var neededStepIndices: Set<Int64> = []
+        for pending in rows.pendingTimestampRows {
+            if let stepUUID = pending.stepUUID {
+                neededStepOccurrences[stepUUID] = rows.stepOccurrences[stepUUID] ?? []
+            } else {
+                neededStepIndices.formUnion(pending.turn.stepIndices)
+            }
+        }
+        let stepScan = try self.readStepTimestamps(
+            database,
+            stepsColumns: stepsInspection.columns,
+            neededStepOccurrences: neededStepOccurrences,
+            neededStepIndices: neededStepIndices,
+            progress: progress)
+        guard stepScan.isComplete,
+              self.embeddedTimestampsAgree(neededStepOccurrences, with: stepScan, botIDUses: rows.botIDUses)
+        else {
+            rows.source.isComplete = false
+            return
+        }
+        let recoveredCount = self.appendRecoveredEvents(
+            to: &rows,
+            session: session,
+            stepScan: stepScan)
+        if recoveredCount < rows.pendingTimestampRows.count {
+            rows.source.isComplete = false
+        }
+    }
+
     private struct PendingTimestampRow {
         let row: Int64
-        let stepUUID: String
+        let stepUUID: String?
         let turn: AntigravityProtoReader.ParsedTurn
     }
 
@@ -303,36 +327,62 @@ extension AntigravityLocalReader {
         var botIDUses: [String: Int]
     }
 
+    private struct StepDetails {
+        let timestampMs: Int64?
+        let firstTokenAtMs: Int64?
+        let completedAtMs: Int64?
+        let stepType: Int?
+        let status: Int?
+
+        var isFailedOrCanceled: Bool {
+            self.status == 6 || self.status == 7
+        }
+    }
+
     private struct StepOccurrence {
         let row: Int64
         let timestampMs: Int64?
         let botID: String?
+        let details: StepDetails
     }
 
     private struct ExactStepTimestamp {
         let stepUUID: String
         let timestampMs: Int64
+        let details: StepDetails
     }
 
     private struct StepTimestampScan {
-        let timestamps: [String: [Int64: Int64]]
+        let resolvedByUUID: [String: [Int64: StepDetails]]
         let byBotID: [String: ExactStepTimestamp]
         let ambiguousBotIDs: Set<String>
+        let byStepIndex: [Int64: StepDetails]
+        let duplicateStepIndices: Set<Int64>
+        let hasStepTypeColumn: Bool
         let isComplete: Bool
     }
 
     private static func readStepTimestamps(
         _ database: OpaquePointer,
+        stepsColumns: Set<String>,
         neededStepOccurrences: [String: [StepOccurrence]],
+        neededStepIndices: Set<Int64>,
         progress: SQLProgress) throws -> StepTimestampScan
     {
         progress.readingSteps = true
+        let hasStepType = stepsColumns.contains("step_type")
+        let hasStatus = stepsColumns.contains("status")
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
+        let extraColumns = if hasStepType || hasStatus {
+            ", \(hasStepType ? "step_type" : "NULL"), \(hasStatus ? "status" : "NULL")"
+        } else {
+            ""
+        }
         let query = """
         SELECT idx, CASE WHEN typeof(metadata) = 'blob' THEN length(metadata) END,
             CASE WHEN typeof(metadata) = 'blob'
-                AND length(metadata) <= antigravity_payload_limit() THEN metadata END
+                AND length(metadata) <= antigravity_payload_limit() THEN metadata END\(extraColumns)
         FROM main.steps NOT INDEXED
         """
         let prepared = sqlite3_prepare_v2(database, query, -1, &statement, nil)
@@ -340,14 +390,24 @@ extension AntigravityLocalReader {
             throw failure
         }
         guard prepared == SQLITE_OK, let statement else {
-            return StepTimestampScan(timestamps: [:], byBotID: [:], ambiguousBotIDs: [], isComplete: false)
+            return StepTimestampScan(
+                resolvedByUUID: [:],
+                byBotID: [:],
+                ambiguousBotIDs: [],
+                byStepIndex: [:],
+                duplicateStepIndices: [],
+                hasStepTypeColumn: hasStepType,
+                isComplete: false)
         }
         var stepTimestamps: [String: [StepOccurrence]] = [:]
         var exactByBotID: [String: ExactStepTimestamp] = [:]
         var ambiguousBotIDs = Set<String>()
+        var byStepIndex: [Int64: StepDetails] = [:]
+        var duplicateStepIndices = Set<Int64>()
         var isComplete = false
         var rowsAreValid = true
         var sawUnidentifiedRows = false
+        let readExtraColumns = hasStepType || hasStatus
         while true {
             try progress.budget.check()
             let step = sqlite3_step(statement)
@@ -366,11 +426,37 @@ extension AntigravityLocalReader {
                 rowsAreValid = false
                 continue
             }
+            let stepType: Int? = if readExtraColumns, sqlite3_column_type(statement, 3) == SQLITE_INTEGER {
+                Int(sqlite3_column_int64(statement, 3))
+            } else {
+                nil
+            }
+            let status: Int? = if readExtraColumns, sqlite3_column_type(statement, 4) == SQLITE_INTEGER {
+                Int(sqlite3_column_int64(statement, 4))
+            } else {
+                nil
+            }
+            let details = StepDetails(
+                timestampMs: parsed.timestampMs,
+                firstTokenAtMs: parsed.firstTokenAtMs,
+                completedAtMs: parsed.completedAtMs,
+                stepType: stepType,
+                status: status)
+            if neededStepIndices.contains(row) {
+                if duplicateStepIndices.contains(row) {
+                    // Already known duplicate.
+                } else if byStepIndex[row] != nil {
+                    byStepIndex.removeValue(forKey: row)
+                    duplicateStepIndices.insert(row)
+                } else {
+                    byStepIndex[row] = details
+                }
+            }
             if let botID = parsed.botID {
                 self.recordExactBotID(
                     botID,
                     stepUUID: parsed.stepUUID,
-                    timestampMs: parsed.timestampMs,
+                    details: details,
                     exact: &exactByBotID,
                     ambiguous: &ambiguousBotIDs)
             }
@@ -383,7 +469,8 @@ extension AntigravityLocalReader {
                 stepTimestamps[stepUUID, default: []].append(StepOccurrence(
                     row: row,
                     timestampMs: parsed.timestampMs,
-                    botID: parsed.botID))
+                    botID: parsed.botID,
+                    details: details))
             }
         }
         let resolved = self.resolveStepTimestamps(
@@ -392,21 +479,24 @@ extension AntigravityLocalReader {
             ambiguousBotIDs: ambiguousBotIDs,
             unidentifiedRowsPresent: sawUnidentifiedRows)
         return StepTimestampScan(
-            timestamps: resolved,
+            resolvedByUUID: resolved,
             byBotID: exactByBotID,
             ambiguousBotIDs: ambiguousBotIDs,
+            byStepIndex: byStepIndex,
+            duplicateStepIndices: duplicateStepIndices,
+            hasStepTypeColumn: hasStepType,
             isComplete: isComplete && rowsAreValid)
     }
 
     private static func recordExactBotID(
         _ botID: String,
         stepUUID: String?,
-        timestampMs: Int64?,
+        details: StepDetails,
         exact: inout [String: ExactStepTimestamp],
         ambiguous: inout Set<String>)
     {
         guard !ambiguous.contains(botID) else { return }
-        guard let stepUUID, let timestampMs else {
+        guard let stepUUID, let timestampMs = details.timestampMs else {
             exact.removeValue(forKey: botID)
             ambiguous.insert(botID)
             return
@@ -417,7 +507,7 @@ extension AntigravityLocalReader {
                 ambiguous.insert(botID)
             }
         } else {
-            exact[botID] = ExactStepTimestamp(stepUUID: stepUUID, timestampMs: timestampMs)
+            exact[botID] = ExactStepTimestamp(stepUUID: stepUUID, timestampMs: timestampMs, details: details)
         }
     }
 
@@ -444,9 +534,9 @@ extension AntigravityLocalReader {
         _ stepTimestamps: [String: [StepOccurrence]],
         neededStepOccurrences: [String: [StepOccurrence]],
         ambiguousBotIDs: Set<String>,
-        unidentifiedRowsPresent: Bool) -> [String: [Int64: Int64]]
+        unidentifiedRowsPresent: Bool) -> [String: [Int64: StepDetails]]
     {
-        var resolved: [String: [Int64: Int64]] = [:]
+        var resolved: [String: [Int64: StepDetails]] = [:]
         for (stepUUID, timestamps) in stepTimestamps {
             guard let occurrences = neededStepOccurrences[stepUUID] else { continue }
             let sortedOccurrences = occurrences.sorted { $0.row < $1.row }
@@ -460,23 +550,26 @@ extension AntigravityLocalReader {
                 continue
             }
             // Keep ambiguous slots so later timestamps cannot slide into their positions.
-            let orderedTimestamps = sorted.map { step in
-                step.botID.map { ambiguousBotIDs.contains($0) } == true ? nil : step.timestampMs
+            let orderedDetails: [StepDetails?] = sorted.map { step in
+                guard step.botID.map({ ambiguousBotIDs.contains($0) }) != true,
+                      step.timestampMs != nil
+                else { return nil }
+                return step.details
             }
-            let selected: [Int64]
+            let selected: [StepDetails]
             // Sharing one timestamp across reused UUIDs requires a complete identity census.
-            if orderedTimestamps.count == 1, neededCount == 1 || !unidentifiedRowsPresent,
-               let sharedTimestamp = orderedTimestamps[0]
+            if orderedDetails.count == 1, neededCount == 1 || !unidentifiedRowsPresent,
+               let sharedDetails = orderedDetails[0]
             {
-                selected = Array(repeating: sharedTimestamp, count: neededCount)
+                selected = Array(repeating: sharedDetails, count: neededCount)
             } else {
-                guard orderedTimestamps.count >= neededCount else { continue }
-                let candidates = orderedTimestamps.prefix(neededCount)
+                guard orderedDetails.count >= neededCount else { continue }
+                let candidates = orderedDetails.prefix(neededCount)
                 guard candidates.allSatisfy({ $0 != nil }) else { continue }
                 selected = candidates.compactMap(\.self)
             }
             guard zip(sortedOccurrences, selected).allSatisfy({ pair in
-                pair.0.timestampMs == nil || pair.0.timestampMs == pair.1
+                pair.0.timestampMs == nil || pair.0.timestampMs == pair.1.timestampMs
             }) else { continue }
             resolved[stepUUID] = Dictionary(uniqueKeysWithValues: zip(rows, selected))
         }
@@ -493,6 +586,8 @@ extension AntigravityLocalReader {
         var pendingTimestampRows: [PendingTimestampRow] = []
         var stepOccurrences: [String: [StepOccurrence]] = [:]
         var botIDUses: [String: Int] = [:]
+        let emptyDetails = StepDetails(
+            timestampMs: nil, firstTokenAtMs: nil, completedAtMs: nil, stepType: nil, status: nil)
         while true {
             try budget.check()
             let step = sqlite3_step(statement)
@@ -522,14 +617,16 @@ extension AntigravityLocalReader {
                 stepOccurrences[stepUUID, default: []].append(StepOccurrence(
                     row: row,
                     timestampMs: turn.timestampMs,
-                    botID: turn.usage?.botID))
+                    botID: turn.usage?.botID,
+                    details: emptyDetails))
             }
-            if turn.timestampMs == nil, let stepUUID = turn.stepUUID {
+            if turn.timestampMs == nil, turn.stepUUID != nil || !turn.stepIndices.isEmpty {
                 pendingTimestampRows.append(PendingTimestampRow(
-                    row: row, stepUUID: stepUUID, turn: turn))
+                    row: row, stepUUID: turn.stepUUID, turn: turn))
                 continue
             }
-            guard let event = Event(session: session, row: row, turn: turn, cacheWrite: 0) else {
+            let cacheWrite = turn.usage?.cacheWrite ?? 0
+            guard let event = Event(session: session, row: row, turn: turn, cacheWrite: cacheWrite) else {
                 result.isComplete = false
                 continue
             }
@@ -542,24 +639,88 @@ extension AntigravityLocalReader {
             botIDUses: botIDUses)
     }
 
+    private static func resolveStepIndexDetails(
+        for stepIndices: [Int64],
+        stepScan: StepTimestampScan) -> StepDetails?
+    {
+        guard !stepIndices.isEmpty else { return nil }
+        let uniqueIndices = Set(stepIndices)
+        // Any duplicate idx among referenced steps makes attribution ambiguous; fail closed.
+        guard uniqueIndices.isDisjoint(with: stepScan.duplicateStepIndices) else { return nil }
+        let candidates = uniqueIndices.sorted().compactMap { idx -> (idx: Int64, details: StepDetails)? in
+            stepScan.byStepIndex[idx].map { (idx, $0) }
+        }
+        guard !candidates.isEmpty else { return nil }
+        if stepScan.hasStepTypeColumn {
+            let generationCandidates = candidates.filter { $0.details.stepType == Self.llmGenerationStepType }
+            if generationCandidates.count == 1 {
+                let chosen = generationCandidates[0].details
+                return chosen.timestampMs != nil ? chosen : nil
+            }
+            if generationCandidates.count > 1 {
+                return nil
+            }
+            // If step_type values are populated (for example tool steps only), never attribute to a tool step.
+            if candidates.contains(where: { $0.details.stepType != nil }) {
+                return nil
+            }
+        }
+        // Without step_type metadata, require the lowest referenced step idx to carry a valid timestamp.
+        guard let lowest = candidates.first?.details, lowest.timestampMs != nil else { return nil }
+        return lowest
+    }
+
     private static func appendRecoveredEvents(
         to rows: inout ParsedRows,
         session: String,
         stepScan: StepTimestampScan) -> Int
     {
+        // Enrich already-emitted sibling rows when their matching step was resolved in this pass.
+        if !rows.source.events.isEmpty {
+            rows.source.events = rows.source.events.map { event in
+                guard let stepUUID = event.turn.stepUUID else { return event }
+                var matched = stepScan.resolvedByUUID[stepUUID]?[event.row]
+                if let botID = event.turn.usage?.botID,
+                   !stepScan.ambiguousBotIDs.contains(botID),
+                   let exact = stepScan.byBotID[botID],
+                   exact.stepUUID == stepUUID,
+                   rows.botIDUses[botID] == 1
+                {
+                    matched = exact.details
+                }
+                guard let matched else { return event }
+                var turn = event.turn
+                turn.stepFirstTokenAtMs = matched.firstTokenAtMs
+                turn.stepCompletedAtMs = matched.completedAtMs
+                turn.stepFailedOrCanceled = matched.isFailedOrCanceled
+                return Event(session: event.session, row: event.row, turn: turn, cacheWrite: event.cacheWrite) ?? event
+            }
+        }
+
         var recoveredCount = 0
         for pending in rows.pendingTimestampRows {
             var turn = pending.turn
-            turn.timestampMs = stepScan.timestamps[pending.stepUUID]?[pending.row]
-            if let botID = turn.usage?.botID {
-                guard !stepScan.ambiguousBotIDs.contains(botID) else { continue }
-                if let exact = stepScan.byBotID[botID] {
-                    guard exact.stepUUID == pending.stepUUID else { continue }
-                    // All generations participate, including rows with an embedded timestamp.
-                    if rows.botIDUses[botID] == 1 { turn.timestampMs = exact.timestampMs }
+            var matched: StepDetails?
+            if let stepUUID = pending.stepUUID {
+                matched = stepScan.resolvedByUUID[stepUUID]?[pending.row]
+                if let botID = turn.usage?.botID {
+                    guard !stepScan.ambiguousBotIDs.contains(botID) else { continue }
+                    if let exact = stepScan.byBotID[botID] {
+                        guard exact.stepUUID == stepUUID else { continue }
+                        // All generations participate, including rows with an embedded timestamp.
+                        if rows.botIDUses[botID] == 1 { matched = exact.details }
+                    }
                 }
+            } else {
+                matched = self.resolveStepIndexDetails(for: turn.stepIndices, stepScan: stepScan)
             }
-            if let event = Event(session: session, row: pending.row, turn: turn, cacheWrite: 0) {
+            guard let matched, let timestampMs = matched.timestampMs else { continue }
+            turn.timestampMs = timestampMs
+            turn.stepFirstTokenAtMs = matched.firstTokenAtMs
+            turn.stepCompletedAtMs = matched.completedAtMs
+            turn.stepFailedOrCanceled = matched.isFailedOrCanceled
+            let cacheWrite = turn.usage?.cacheWrite ?? 0
+            if let event = Event(session: session, row: pending.row, turn: turn, cacheWrite: cacheWrite) {
                 rows.source.events.append(event)
                 recoveredCount += 1
             }

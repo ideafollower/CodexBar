@@ -462,6 +462,15 @@ extension SettingsStore {
         }
     }
 
+    /// Machine-local Orca session history for Antigravity, Codex, and Claude (default on).
+    var orcaLocalHistoryEnabled: Bool {
+        get { self.defaultsState.orcaLocalHistoryEnabled }
+        set {
+            self.setCostDefault(\.orcaLocalHistoryEnabled, newValue, key: "orcaLocalHistoryEnabled")
+            self.noteBackgroundWorkSettingsChanged()
+        }
+    }
+
     var costUsageHistoryDays: Int {
         get { self.costReportingPeriod.days(now: Date(), calendar: self.costUsageBucketCalendar) }
         set { self.costReportingPeriod = .rolling(days: max(1, min(365, newValue))) }
