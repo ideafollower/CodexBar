@@ -1,0 +1,76 @@
+name: Build Local macOS App
+
+on:
+  push:
+    branches:
+      - feat/orca-local-usage
+  workflow_dispatch:
+    inputs:
+      run_focused_tests:
+        description: Run focused Orca and gatekeeper tests before uploading
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-local-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos-app:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CODEXBAR_SIGNING: adhoc
+      ARCHES: arm64
+      CODEXBAR_WIDGET_EXTENSION_TIMEOUT_SECONDS: "1800"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)"
+          if [[ -z "${XCODE_APP}" ]]; then
+            echo "ERROR: No Xcode.app found in /Applications" >&2
+            ls -la /Applications >&2
+            exit 1
+          fi
+          sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          echo "DEVELOPER_DIR=${XCODE_APP}/Contents/Developer" >> "$GITHUB_ENV"
+          /usr/bin/xcodebuild -version
+          swift --version
+
+      - name: Build and package release CodexBar.app (arm64, ad-hoc)
+        run: |
+          set -euo pipefail
+          ./Scripts/package_app.sh release
+
+      - name: Archive CodexBar.app
+        run: |
+          set -euo pipefail
+          source version.env
+          mkdir -p dist
+          ARCHIVE="dist/CodexBar-macos-arm64-${MARKETING_VERSION}-orca.zip"
+          ditto -c -k --sequesterRsrc --keepParent CodexBar.app "${ARCHIVE}"
+          shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          ls -lh dist/
+
+      - name: Upload CodexBar.app archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CodexBar-macos-arm64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Run focused Orca and gatekeeper tests
+        if: ${{ github.event_name == 'push' || inputs.run_focused_tests }}
+        run: |
+          set -euo pipefail
+          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"
