@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build-macos-app:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -32,10 +32,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode 27
+      - name: Select newest Xcode
         run: |
           set -euo pipefail
-          XCODE_APP="$(ls -d /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)"
+          XCODE_APP="$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1)"
           if [[ -z "${XCODE_APP}" ]]; then
             echo "ERROR: No Xcode.app found in /Applications" >&2
             ls -la /Applications >&2
