@@ -252,7 +252,8 @@ extension UsageStore {
                 calendar: self.settings.costUsageBucketCalendar,
                 requireCompleteHistory: true,
                 allowPartialNativeHistory: partial != nil,
-                environment: context.environment)
+                environment: context.environment,
+                additionalCodexSessionsRoots: self.orcaCodexSessionsRoots(codexHomePath: context.codexHomePath))
                 .map { ($0.snapshot, $0.lastRefreshAt, $0.staleSnapshotUpdatedAt, $0.accounting) }
         }
         try Task.checkCancellation()
@@ -323,7 +324,8 @@ extension UsageStore {
             codexHomePath: codexHomePath,
             calendar: self.settings.costUsageBucketCalendar,
             includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
-            environment: self.environmentBase)
+            environment: self.environmentBase,
+            additionalCodexSessionsRoots: self.orcaCodexSessionsRoots(codexHomePath: codexHomePath))
     }
 
     private func advanceCodexCostCatchUp(
@@ -347,7 +349,8 @@ extension UsageStore {
             scanDurationPerRefresh: durationBudget,
             calendar: self.settings.costUsageBucketCalendar,
             includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
-            environment: self.environmentBase)
+            environment: self.environmentBase,
+            additionalCodexSessionsRoots: self.orcaCodexSessionsRoots(codexHomePath: codexHomePath))
     }
 
     func codexCostCatchUpDecision(

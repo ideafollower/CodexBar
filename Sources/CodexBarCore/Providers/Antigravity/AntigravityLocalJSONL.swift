@@ -118,6 +118,7 @@ extension AntigravityLocalReader {
             guard usage.reasoning == 0 else { throw ScanFailure.invalid }
             usage.responseID = try self.optionalString(json, keys: ["responseId", "response_id"])
             let write = try self.jsonCounter(json, keys: ["cacheWrite", "cache_write"])
+            usage.cacheWrite = write
             let model = try self.optionalString(json, keys: ["modelId", "model_id"]) ?? session.model
             let turn = AntigravityProtoReader.ParsedTurn(usage: usage, timestampMs: timestamp, model: model)
             guard let event = Event(session: id, row: session.line, turn: turn, cacheWrite: write) else {

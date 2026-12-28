@@ -842,6 +842,7 @@ extension SettingsStore {
             costUsageEnabled: costUsageEnabled,
             codexLocalSessionCostLedgerEnabled: userDefaults.storedBool("codexLocalSessionCostLedgerEnabled"),
             openCodeLocalHistoryEnabled: userDefaults.storedBool("openCodeLocalHistoryEnabled"),
+            orcaLocalHistoryEnabled: userDefaults.initialBool("orcaLocalHistoryEnabled", fallback: true),
             costReportingPeriod: costReportingPeriod,
             costUsageBucketTimeZoneIdentifier: costUsageBucketTimeZoneIdentifier,
             openCodexUsageLogsEnabled: userDefaults.storedBool("openCodexUsageLogsEnabled"),

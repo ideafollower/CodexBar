@@ -1224,13 +1224,16 @@ struct SpendDashboardModel: Equatable, Sendable {
         selectedDay: Date?) -> [SessionRow]
     {
         var rows = details.flatMap { input, multiplier -> [SessionRow] in
-            // Provider-specific by design: only native Codex logs have owned timing and tool records.
+            // Provider-specific by design: native Codex and Antigravity logs carry turn timing;
+            // only native Codex logs expose local tool activity sources.
             let isNativeCodex = input.provider == .codex && input.sourceKind == .native
+            let supportsTurnPerformance = isNativeCodex
+                || (input.provider == .antigravity && input.sourceKind == .native)
             let reportingRange = SessionUsagePresentation.toolActivityRange(
                 snapshot: input.snapshot, calendar: calendar)
             return input.snapshot.sessions.compactMap { session -> SessionRow? in
                 let day = calendar.startOfDay(for: session.lastActivity)
-                let nativeSamples = isNativeCodex ? session.turnPerformanceSamples : []
+                let nativeSamples = supportsTurnPerformance ? session.turnPerformanceSamples : []
                 let toolSource = isNativeCodex ? session.toolActivitySource : nil
                 let performanceSamples = nativeSamples.filter {
                     let completionDay = calendar.startOfDay(for: $0.completedAt)

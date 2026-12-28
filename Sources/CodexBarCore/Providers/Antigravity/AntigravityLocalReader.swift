@@ -1,6 +1,7 @@
 import Foundation
 
 enum AntigravityLocalReader {
+
     enum Coverage: Sendable {
         case complete
         case partial
@@ -9,6 +10,7 @@ enum AntigravityLocalReader {
 
     struct DailyReportResult: Sendable {
         let report: CostUsageDailyReport
+        let sessions: [CostUsageSessionBreakdown]
         let coverage: Coverage
         let statistics: Statistics
         /// Two sources disagreed about the same request's payload, so the rows that survived may
@@ -21,12 +23,14 @@ enum AntigravityLocalReader {
 
         init(
             report: CostUsageDailyReport,
+            sessions: [CostUsageSessionBreakdown] = [],
             coverage: Coverage,
             statistics: Statistics,
             evidenceIsContradicted: Bool = false,
             evidenceIsUnstable: Bool = false)
         {
             self.report = report
+            self.sessions = sessions
             self.coverage = coverage
             self.statistics = statistics
             self.evidenceIsContradicted = evidenceIsContradicted
@@ -74,11 +78,6 @@ enum AntigravityLocalReader {
     private struct RowIdentity: Hashable {
         let session: String
         let row: Int64
-    }
-
-    private struct ResponseIdentity: Hashable {
-        let session: String
-        let response: String
     }
 
     private struct LabelIdentity: Hashable {
@@ -163,6 +162,7 @@ enum AntigravityLocalReader {
         estimateCost: Bool = false,
         pricingCacheRoot: URL? = nil,
         customPricing: CostUsageCustomPricing? = nil,
+        sessionWindow: ClosedRange<String>? = nil,
         limits: Limits = Limits(),
         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         checkCancellation: @escaping () throws -> Void = {}) throws -> DailyReportResult
@@ -179,9 +179,12 @@ enum AntigravityLocalReader {
                 source.isComplete = source.isComplete && databases.isComplete
                 return try self.aggregate(
                     source,
-                    calendar: calendar,
-                    budget: budget,
-                    pricing: pricing,
+                    options: AggregateOptions(
+                        databasePaths: databases.paths,
+                        calendar: calendar,
+                        budget: budget,
+                        pricing: pricing,
+                        sessionWindow: sessionWindow),
                     checkCancellation: budget.cancellation)
             }
             let cache = try self.discover(roots: [context.cacheRoot], extension: "jsonl", budget: budget)
@@ -193,9 +196,12 @@ enum AntigravityLocalReader {
             source.isComplete = source.isComplete && cache.isComplete
             return try self.aggregate(
                 source,
-                calendar: calendar,
-                budget: budget,
-                pricing: pricing,
+                options: AggregateOptions(
+                    databasePaths: [],
+                    calendar: calendar,
+                    budget: budget,
+                    pricing: pricing,
+                    sessionWindow: sessionWindow),
                 checkCancellation: budget.check)
         } catch ScanFailure.exhausted, ScanFailure.schemaExhausted {
             return DailyReportResult(
@@ -203,13 +209,25 @@ enum AntigravityLocalReader {
         }
     }
 
+    private struct AggregateOptions {
+        let databasePaths: [URL]
+        let calendar: Calendar
+        let budget: Budget
+        let pricing: Pricing?
+        let sessionWindow: ClosedRange<String>?
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
     private static func aggregate(
         _ source: SourceResult,
-        calendar: Calendar,
-        budget: Budget,
-        pricing: Pricing?,
+        options: AggregateOptions,
         checkCancellation: () throws -> Void) throws -> DailyReportResult
     {
+        let databasePaths = options.databasePaths
+        let calendar = options.calendar
+        let budget = options.budget
+        let pricing = options.pricing
+        let sessionWindow = options.sessionWindow
         var isComplete = source.isComplete
             && budget.statistics.sqliteHandlesOpened == budget.statistics.sqliteHandlesClosed
         var contradicted = false
@@ -233,19 +251,21 @@ enum AntigravityLocalReader {
         }
 
         var rows: [RowIdentity: Event] = [:]
-        var responses: [ResponseIdentity: Event] = [:]
+        var responses: [OrcaResponseIdentity: Event] = [:]
         var entries: [String: CostUsageDailyReport.Entry] = [:]
         var hourlyBuckets: [Date: CostUsageTemporalTotals] = [:]
         var quotaSliceBuckets: [Date: CostUsageTemporalTotals] = [:]
+        var sessionAccumulators: [String: SessionAccumulator] = [:]
         for event in source.events {
             try checkCancellation()
             let row = RowIdentity(session: event.session, row: event.row)
-            guard let entry = self.entry(
+            guard let built = self.entry(
                 event, models: models, conflicts: conflicts, calendar: calendar, pricing: pricing)
             else {
                 isComplete = false
                 continue
             }
+            let entry = built.entry
             if let prior = rows[row] {
                 // Same filename/session and idx identifies a copied SQLite row, not its token payload.
                 if prior != event {
@@ -254,9 +274,7 @@ enum AntigravityLocalReader {
                 }
                 continue
             }
-            let response = event.turn.usage?.responseID.map {
-                ResponseIdentity(session: event.session, response: $0)
-            }
+            let response = self.orcaResponseIdentity(for: event)
             if let response, let prior = responses[response] {
                 if prior.turn != event.turn || prior.cacheWrite != event.cacheWrite {
                     isComplete = false
@@ -287,6 +305,14 @@ enum AntigravityLocalReader {
                     totalTokens: entry.totalTokens,
                     costUSD: entry.costUSD)
             }
+            self.orcaRecordSessionEvent(
+                event,
+                entry: entry,
+                resolvedModel: built.model,
+                unattributedZero: built.unattributedZero,
+                sessionWindow: sessionWindow,
+                calendar: calendar,
+                into: &sessionAccumulators)
             // Failed validation or aggregation must never reserve identity.
             rows[row] = event
             if let response { responses[response] = event }
@@ -300,6 +326,8 @@ enum AntigravityLocalReader {
         let quotaSlices = quotaSliceBuckets
             .sorted { $0.key < $1.key }
             .map { $0.value.timedEntry(timestamp: $0.key) }
+        let sessions = try self.orcaFinalizeSessions(
+            from: sessionAccumulators, databasePaths: databasePaths, parentBudget: budget)
         let summary = daily.isEmpty ? nil : CostUsageDailyReport.summary(for: daily)
         return DailyReportResult(
             report: .init(
@@ -307,6 +335,7 @@ enum AntigravityLocalReader {
                 summary: summary,
                 hourly: hourly,
                 quotaSlices: quotaSlices),
+            sessions: sessions,
             coverage: isComplete ? .complete : .partial,
             statistics: budget.statistics,
             evidenceIsContradicted: contradicted,
@@ -342,7 +371,7 @@ enum AntigravityLocalReader {
         models: [LabelIdentity: String],
         conflicts: Set<LabelIdentity>,
         calendar: Calendar,
-        pricing: Pricing?) -> CostUsageDailyReport.Entry?
+        pricing: Pricing?) -> (entry: CostUsageDailyReport.Entry, model: String, unattributedZero: Bool)?
     {
         guard let usage = event.turn.usage, let timestamp = event.turn.timestampMs
         else { return nil }
@@ -362,7 +391,7 @@ enum AntigravityLocalReader {
                 usage: usage,
                 cacheWrite: event.cacheWrite)
         }
-        return .init(
+        let entry = CostUsageDailyReport.Entry(
             date: day,
             inputTokens: input,
             outputTokens: usage.output,
@@ -385,6 +414,7 @@ enum AntigravityLocalReader {
                 reasoningTokens: usage.reasoning)],
             unpricedRequestCount: cost == nil ? 1 : 0,
             estimatedRequestCount: cost == nil ? 0 : 1)
+        return (entry, model, unattributedZero)
     }
 
     /// Applies exact user overrides first, then the recorded model's catalog or built-in price,
@@ -486,7 +516,7 @@ enum AntigravityLocalReader {
             reasoningTokens: reason)
     }
 
-    private static func sumCosts(_ lhs: Double?, _ rhs: Double?) -> Double? {
+    static func sumCosts(_ lhs: Double?, _ rhs: Double?) -> Double? {
         if let lhs, let rhs { return lhs + rhs }
         return lhs ?? rhs
     }

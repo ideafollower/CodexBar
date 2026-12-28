@@ -2,16 +2,17 @@ import Foundation
 
 /// Decodes only the independently recorded generation layout; no inferred opaque timestamps.
 struct AntigravityProtoReader {
-    private let bytes: ArraySlice<UInt8>
-    private var offset: Int
+    let bytes: ArraySlice<UInt8>
+    var offset: Int
 
-    private init(slice: ArraySlice<UInt8>) {
+    init(slice: ArraySlice<UInt8>) {
         self.bytes = slice
         self.offset = slice.startIndex
     }
 
     struct ParsedUsage: Equatable, Sendable, Codable {
         var newInput = 0
+        var cacheWrite = 0
         var cacheRead = 0
         var output = 0
         var reasoning = 0
@@ -19,10 +20,15 @@ struct AntigravityProtoReader {
         /// Field 1: the model enum ID (e.g. 1298 for `gemini-3.7-flash`). Validated and kept for
         /// copied-row identity; never counted as tokens. Absent for JSONL-sourced usage.
         var modelID: Int?
-        fileprivate var botIdentifier = AuxiliaryIdentifier()
+        var botIdentifier = AuxiliaryIdentifier()
 
         var botID: String? {
             self.botIdentifier.value
+        }
+
+        var hasPositiveTokens: Bool {
+            self.newInput > 0 || self.cacheWrite > 0 || self.cacheRead > 0
+                || self.output > 0 || self.reasoning > 0
         }
     }
 
@@ -32,6 +38,13 @@ struct AntigravityProtoReader {
         var model: String?
         var label: String?
         var stepUUID: String?
+        var stepIndices: [Int64] = []
+        var requestID: String?
+        var ttftMs: Int?
+        var streamMs: Int?
+        var stepFirstTokenAtMs: Int64?
+        var stepCompletedAtMs: Int64?
+        var stepFailedOrCanceled: Bool = false
     }
 
     private struct Timestamp {
@@ -74,7 +87,7 @@ struct AntigravityProtoReader {
         }
     }
 
-    fileprivate struct AuxiliaryIdentifier: Equatable, Sendable, Codable {
+    struct AuxiliaryIdentifier: Equatable, Sendable, Codable {
         private(set) var value: String?
         private var isValid = true
 
@@ -100,7 +113,7 @@ struct AntigravityProtoReader {
         }
     }
 
-    private mutating func readVarint() throws -> UInt64 {
+    mutating func readVarint() throws -> UInt64 {
         var result: UInt64 = 0
         for index in 0..<10 {
             guard self.offset < self.bytes.endIndex else { break }
@@ -140,7 +153,7 @@ struct AntigravityProtoReader {
         return Field(number: number, data: wire == 2 ? data : nil, value: nil)
     }
 
-    private static func fields(
+    static func fields(
         _ bytes: ArraySlice<UInt8>,
         checkCancellation: () throws -> Void,
         visit: (Field) throws -> Void) throws
@@ -158,6 +171,8 @@ struct AntigravityProtoReader {
     {
         var turn = ParsedTurn()
         var time = Timestamp()
+        var usageAccumulators = ChatUsageAccumulators()
+        var stepIndicesValid = true
         var foundChat = false
         do {
             // Repeated singular messages merge, scalars use last-one-wins. Every occurrence is validated.
@@ -166,7 +181,23 @@ struct AntigravityProtoReader {
                 case 1:
                     foundChat = true
                     try self.parseChat(
-                        field.message(), turn: &turn, time: &time, checkCancellation: checkCancellation)
+                        field.message(),
+                        turn: &turn,
+                        time: &time,
+                        usageAccumulators: &usageAccumulators,
+                        checkCancellation: checkCancellation)
+                case 2:
+                    if stepIndicesValid {
+                        do {
+                            try self.orcaParseStepIndices(
+                                field,
+                                into: &turn.stepIndices,
+                                checkCancellation: checkCancellation)
+                        } catch AntigravityLocalReader.ScanFailure.invalid {
+                            stepIndicesValid = false
+                            turn.stepIndices.removeAll()
+                        }
+                    }
                 case 4:
                     turn.stepUUID = try field.string()
                 default:
@@ -175,6 +206,9 @@ struct AntigravityProtoReader {
             }
             guard foundChat else { return nil }
             turn.timestampMs = time.milliseconds
+            turn.usage = self.orcaMergeUsage(
+                primary: usageAccumulators.primary.finalized(),
+                fallback: usageAccumulators.fallback.finalized())
             return turn
         } catch AntigravityLocalReader.ScanFailure.invalid {
             return nil
@@ -185,6 +219,8 @@ struct AntigravityProtoReader {
         var stepUUID: String?
         var botID: String?
         var timestampMs: Int64?
+        var firstTokenAtMs: Int64?
+        var completedAtMs: Int64?
     }
 
     static func parseStepMetadata(
@@ -195,6 +231,10 @@ struct AntigravityProtoReader {
         var botIdentifier = AuxiliaryIdentifier()
         var time = Timestamp()
         var timestampIsValid = true
+        var firstTokenTime = Timestamp()
+        var firstTokenIsValid = true
+        var completedTime = Timestamp()
+        var completedIsValid = true
         do {
             try self.fields(bytes[...], checkCancellation: checkCancellation) { field in
                 switch field.number {
@@ -204,6 +244,20 @@ struct AntigravityProtoReader {
                             field.message(), time: &time, checkCancellation: checkCancellation)
                     } catch AntigravityLocalReader.ScanFailure.invalid {
                         timestampIsValid = false
+                    }
+                case 6:
+                    do {
+                        try self.parseTimestampField(
+                            field.message(), time: &firstTokenTime, checkCancellation: checkCancellation)
+                    } catch AntigravityLocalReader.ScanFailure.invalid {
+                        firstTokenIsValid = false
+                    }
+                case 7:
+                    do {
+                        try self.parseTimestampField(
+                            field.message(), time: &completedTime, checkCancellation: checkCancellation)
+                    } catch AntigravityLocalReader.ScanFailure.invalid {
+                        completedIsValid = false
                     }
                 case 9:
                     // Malformed auxiliary IDs disable exact matching, even if a later envelope is valid.
@@ -222,8 +276,12 @@ struct AntigravityProtoReader {
                     break
                 }
             }
-            let ms = timestampIsValid ? time.milliseconds : nil
-            return StepMetadata(stepUUID: stepUUID, botID: botIdentifier.value, timestampMs: ms)
+            return StepMetadata(
+                stepUUID: stepUUID,
+                botID: botIdentifier.value,
+                timestampMs: timestampIsValid ? time.milliseconds : nil,
+                firstTokenAtMs: firstTokenIsValid ? firstTokenTime.milliseconds : nil,
+                completedAtMs: completedIsValid ? completedTime.milliseconds : nil)
         } catch AntigravityLocalReader.ScanFailure.invalid {
             return nil
         }
@@ -233,26 +291,70 @@ struct AntigravityProtoReader {
         _ bytes: ArraySlice<UInt8>,
         turn: inout ParsedTurn,
         time: inout Timestamp,
+        usageAccumulators: inout ChatUsageAccumulators,
         checkCancellation: () throws -> Void) throws
     {
+        var ttftValid = true
+        var streamValid = true
         try self.fields(bytes, checkCancellation: checkCancellation) { field in
             switch field.number {
             case 4:
-                var usage = turn.usage ?? ParsedUsage()
-                try self.parseUsage(field.message(), usage: &usage, checkCancellation: checkCancellation)
-                turn.usage = usage
+                usageAccumulators.primary.hasField = true
+                try self.parseUsage(
+                    field.message(), into: &usageAccumulators.primary, checkCancellation: checkCancellation)
             case 9:
                 try self.parseGeneration(field.message(), time: &time, checkCancellation: checkCancellation)
-            case 19: turn.model = try field.string()
-            case 21: turn.label = try field.string()
-            default: break
+            case 11:
+                if ttftValid {
+                    do {
+                        turn.ttftMs = try self.orcaParseDurationMilliseconds(
+                            field.message(), checkCancellation: checkCancellation)
+                    } catch AntigravityLocalReader.ScanFailure.invalid {
+                        ttftValid = false
+                        turn.ttftMs = nil
+                    }
+                }
+            case 12:
+                if streamValid {
+                    do {
+                        turn.streamMs = try self.orcaParseDurationMilliseconds(
+                            field.message(), checkCancellation: checkCancellation)
+                    } catch AntigravityLocalReader.ScanFailure.invalid {
+                        streamValid = false
+                        turn.streamMs = nil
+                    }
+                }
+            case 17:
+                do {
+                    try self.orcaParseFallbackEnvelope(
+                        field.message(), into: &usageAccumulators.fallback, checkCancellation: checkCancellation)
+                } catch AntigravityLocalReader.ScanFailure.invalid {
+                    // Malformed optional fallback usage must not invalidate an otherwise valid primary record.
+                    usageAccumulators.fallback = UsageAccumulator()
+                }
+            case 19:
+                turn.model = try field.string()
+            case 20:
+                do {
+                    if let requestID = try self.orcaParseRequestIDMapEntry(
+                        field.message(), checkCancellation: checkCancellation)
+                    {
+                        turn.requestID = requestID
+                    }
+                } catch AntigravityLocalReader.ScanFailure.invalid {
+                    // Malformed optional metadata entries degrade softly without dropping billing.
+                }
+            case 21:
+                turn.label = try field.string()
+            default:
+                break
             }
         }
     }
 
-    private static func parseUsage(
+    static func parseUsage(
         _ bytes: ArraySlice<UInt8>,
-        usage: inout ParsedUsage,
+        into accumulator: inout UsageAccumulator,
         checkCancellation: () throws -> Void) throws
     {
         try self.fields(bytes, checkCancellation: checkCancellation) { field in
@@ -261,14 +363,31 @@ struct AntigravityProtoReader {
                 // Field 1 is the model enum ID (e.g. 1298 for gemini-3.7-flash), not a token count.
                 // Keep it for copied-row identity so two rows differing only here still conflict,
                 // but never add it to input or total tokens.
-                usage.modelID = try field.counter()
-            case 2: usage.newInput = try field.counter()
-            case 5: usage.cacheRead = try field.counter()
-            case 7: try usage.botIdentifier.read(field)
-            case 9: usage.reasoning = try field.counter()
-            case 10: usage.output = try field.counter()
-            case 11: usage.responseID = try field.string()
-            default: break
+                accumulator.usage.modelID = try field.counter()
+            case 2:
+                accumulator.usage.newInput = try field.counter()
+            case 3:
+                // Total output (reasoning + text). Applied only after decoding all fields if both
+                // field 9 and field 10 remain 0, preventing double-counting on reasoning-only turns.
+                accumulator.totalOutputFallback = try field.counter()
+            case 4:
+                accumulator.usage.cacheWrite = try field.counter()
+            case 5:
+                accumulator.usage.cacheRead = try field.counter()
+            case 7:
+                try accumulator.usage.botIdentifier.read(field)
+            case 9:
+                accumulator.usage.reasoning = try field.counter()
+            case 10:
+                accumulator.usage.output = try field.counter()
+            case 11:
+                accumulator.usage.responseID = try field.string()
+            case 12:
+                if field.data != nil, let fallbackID = try? field.string() {
+                    accumulator.fallbackResponseID = fallbackID
+                }
+            default:
+                break
             }
         }
     }

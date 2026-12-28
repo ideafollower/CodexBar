@@ -465,6 +465,10 @@ struct SpendDashboardPane: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
             if self.settings.costUsageEnabled {
+                Toggle(OrcaStrings.includeOrcaLocalUsageTitle, isOn: self.$settings.orcaLocalHistoryEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help(OrcaStrings.includeOrcaLocalUsageHelp)
                 Toggle(L("Include OpenCodex usage logs"), isOn: self.$settings.openCodexUsageLogsEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)

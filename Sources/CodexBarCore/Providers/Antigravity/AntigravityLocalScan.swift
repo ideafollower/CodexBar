@@ -4,17 +4,23 @@ extension AntigravityLocalReader {
     struct Context: Sendable {
         let home: URL
         let additionalProfileHomes: [String]
+        let includeOrcaSessions: Bool
         @ProcessEnvironment private(set) var environment: [String: String]
 
-        init(environment: [String: String], additionalProfileHomes: [String] = []) {
+        init(
+            environment: [String: String],
+            additionalProfileHomes: [String] = [],
+            includeOrcaSessions: Bool = false)
+        {
             self.additionalProfileHomes = additionalProfileHomes
+            self.includeOrcaSessions = includeOrcaSessions
             self.environment = environment
             self.home = environment["HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? FileManager.default.homeDirectoryForCurrentUser
         }
 
         var databaseRoots: [URL] {
-            AntigravityOfflineStore.geminiHomeDirectories(
+            var roots = AntigravityOfflineStore.geminiHomeDirectories(
                 home: self.home, env: self.environment, additionalProfileHomes: self.additionalProfileHomes)
                 .enumerated().flatMap { index, home in
                     if index > 0 {
@@ -36,6 +42,16 @@ extension AntigravityLocalReader {
                         home.appendingPathComponent($0, isDirectory: true)
                     }
                 }
+            if self.includeOrcaSessions,
+               let orcaRoot = OrcaLocalPaths.antigravitySessionsRoot(
+                   environment: self.environment, homeDirectory: self.home)
+            {
+                roots.append(orcaRoot)
+            }
+            var seen: Set<String> = []
+            return roots.filter {
+                seen.insert($0.standardizedFileURL.resolvingSymlinksInPath().path).inserted
+            }
         }
 
         var cacheRoot: URL {
@@ -239,10 +255,14 @@ extension AntigravityLocalReader {
 
 extension CostUsageFetcher {
     package static func antigravityHistoryScope(
-        environment: [String: String], additionalProfileHomes: [String]) -> String
+        environment: [String: String],
+        additionalProfileHomes: [String],
+        includeOrcaSessions: Bool = false) -> String
     {
         let context = AntigravityLocalReader.Context(
-            environment: environment, additionalProfileHomes: additionalProfileHomes)
+            environment: environment,
+            additionalProfileHomes: additionalProfileHomes,
+            includeOrcaSessions: includeOrcaSessions)
         return Set((context.databaseRoots + [context.cacheRoot])
             .map { $0.standardizedFileURL.resolvingSymlinksInPath().path })
             .sorted().joined(separator: "\0")

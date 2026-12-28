@@ -51,11 +51,13 @@ struct ClaudeProviderImplementation: ProviderImplementation {
 
     @MainActor
     func settingsDirectoryLists(context: ProviderSettingsContext) -> [ProviderSettingsDirectoryListDescriptor] {
-        guard context.settings.claudeSwapEnabled else { return [] }
+        var lists = [self.orcaAdditionalConfigHomesDescriptor(context: context)]
+        guard context.settings.claudeSwapEnabled else { return lists }
         let accounts = context.store.claudeSwapAccountSnapshots
         let declaredKeys = context.settings.claudeSwapCostDeclarations.map(\.accountKey)
         let keys = Array(Set(accounts.compactMap(\.localCostAccountKey) + declaredKeys)).sorted()
-        return keys.enumerated().map { index, key in
+        let scannedRoots: @MainActor () -> [URL] = { self.orcaScannedCostProjectsRoots(context: context) }
+        lists.append(contentsOf: keys.enumerated().map { index, key in
             let label = ClaudeSwapAccountMenuDisplay.costAccountLabel(
                 for: key,
                 ordinal: (declaredKeys.firstIndex(of: key) ?? index) + 1,
@@ -66,8 +68,7 @@ struct ClaudeProviderImplementation: ProviderImplementation {
             }, set: { paths in
                 let declarations = Self.costDeclarations(replacing: key, paths: paths, settings: context.settings)
                 guard paths.isEmpty || ClaudeCostDeclaration.accepts(
-                    declarations, scannedRoots: ClaudeConfigPaths.costProjectsRoots(
-                        environment: context.store.environmentBase)) else { return }
+                    declarations, scannedRoots: scannedRoots()) else { return }
                 context.settings.claudeSwapCostDeclarations = declarations
             })
             let symlink = binding.wrappedValue.contains { path in
@@ -82,10 +83,10 @@ struct ClaudeProviderImplementation: ProviderImplementation {
                 validationError: { paths in
                     let declarations = Self.costDeclarations(replacing: key, paths: paths, settings: context.settings)
                     return ClaudeCostDeclaration.accepts(
-                        declarations, scannedRoots: ClaudeConfigPaths.costProjectsRoots(
-                            environment: context.store.environmentBase)) ? nil : L("claude_cost_directories_invalid")
+                        declarations, scannedRoots: scannedRoots()) ? nil : L("claude_cost_directories_invalid")
                 })
-        }
+        })
+        return lists
     }
 
     @MainActor

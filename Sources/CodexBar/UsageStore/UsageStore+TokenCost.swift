@@ -180,7 +180,11 @@ extension UsageStore {
             : self.environmentBase
         let antigravityProfileHomes = self.settings.providerConfig(for: provider)?
             .antigravityAdditionalProfileHomes ?? []
+        let claudeAdditionalConfigHomes = self.settings.claudeAdditionalConfigHomes
+        let includeOrcaSessions = self.settings.orcaLocalHistoryEnabled
         let scopedCodexHomePath = codexHomePath?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let additionalCodexSessionsRoots = self.orcaAdditionalCodexSessionsRoots(
+            for: provider, scopedCodexHomePath: scopedCodexHomePath)
         // Provider-specific by design: only the ambient Codex ledger opts into local OpenCode history.
         let includeOpenCodeLocalHistory = provider == .codex
             && self.shouldIncludeOpenCodeLocalHistory
@@ -192,8 +196,11 @@ extension UsageStore {
                     provider: provider,
                     claudeConfigDirectory: claudeDirectory,
                     claudeCostDeclarations: claudeCostDeclarations,
+                    claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
                     environment: environment,
                     antigravityAdditionalProfileHomes: antigravityProfileHomes,
+                    includeOrcaSessions: includeOrcaSessions,
+                    additionalCodexSessionsRoots: additionalCodexSessionsRoots,
                     now: now,
                     forceRefresh: force,
                     allowVertexClaudeFallback: !self.isEnabled(.claude),
@@ -409,7 +416,8 @@ extension UsageStore {
                     includePiSessions: includePiSessions,
                     includeOpenCodeLocalHistory: self.shouldIncludeOpenCodeLocalHistory,
                     calendar: self.settings.costUsageBucketCalendar,
-                    environment: self.environmentBase)
+                    environment: self.environmentBase,
+                    additionalCodexSessionsRoots: self.orcaCodexSessionsRoots(codexHomePath: scope.codexHomePath))
                     .map {
                         (
                             snapshot: $0.snapshot,
@@ -472,7 +480,7 @@ extension UsageStore {
     func tokenCostScope(for provider: UsageProvider) -> (codexHomePath: String?, signature: String) {
         // Provider-specific by design: Antigravity history ownership includes every explicitly selected Gemini home.
         if provider == .antigravity {
-            return (nil, "antigravity:" + CostUsageFetcher.antigravityHistoryScope(
+            return (nil, "antigravity:" + self.orcaAntigravityHistoryScope(
                 environment: self.environmentBase,
                 additionalProfileHomes: self.settings.antigravityAdditionalProfileHomes))
         }
@@ -542,6 +550,9 @@ extension UsageStore {
         }
         if let piRowsScope = self.piRowsScopeSignature(for: provider) {
             base += "|piRows=\(piRowsScope)"
+        }
+        if let localSourcesScope = self.orcaAndExtraLocalSourcesScopeSignature(for: provider, scope: scope) {
+            base += "|\(localSourcesScope)"
         }
         // Provider-specific by design: source selection changes only the ambient Codex ledger.
         if includeSettingsRevision, provider == .codex, self.shouldIncludeOpenCodeLocalHistory,

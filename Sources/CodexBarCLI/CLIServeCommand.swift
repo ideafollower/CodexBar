@@ -1112,6 +1112,8 @@ extension CodexBarCLI {
         refreshPricingInBackground: Bool) async -> [CostPayload]
     {
         let fetcher = CostUsageFetcher(totalsIn: context.calendar)
+        let includeOrcaSessions = Self.orcaLocalHistoryEnabledFromDefaults()
+        let claudeAdditionalConfigHomes = Self.orcaClaudeAdditionalConfigHomes(from: config)
         let piSessionProcessContexts = await Self.piSessionProcessContextsForCost(
             providers: providers,
             includePiSessions: true)
@@ -1125,6 +1127,8 @@ extension CodexBarCLI {
                 let snapshot = try await fetcher.loadTokenSnapshot(
                     provider: provider,
                     antigravityAdditionalProfileHomes: providerConfig?.antigravityAdditionalProfileHomes ?? [],
+                    claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
+                    includeOrcaSessions: includeOrcaSessions,
                     now: context.snapshotDate,
                     forceRefresh: false,
                     historyDays: context.period.days(
@@ -1210,10 +1214,11 @@ extension CodexBarCLI {
                 groupBy: .none,
                 format: .json,
                 includePiSessions: true)
+            let includeOrcaSessions = Self.orcaLocalHistoryEnabledFromDefaults()
             let mode = includesPi ? "inclusive" : "native"
             let operationFingerprint = context.configFingerprint
                 + context.period.identity(now: context.snapshotDate, calendar: context.calendar)
-                + "|piAccounting=\(provider.rawValue):\(mode)"
+                + "|piAccounting=\(provider.rawValue):\(mode)|orca=\(includeOrcaSessions)"
             let item = await context.providerOperations.value(
                 for: provider.rawValue,
                 fingerprint: operationFingerprint,

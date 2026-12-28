@@ -23,7 +23,9 @@ public enum ClaudeConfigPaths {
         environment: [String: String],
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
         fileManager: FileManager = .default,
-        workingDirectory: URL? = nil) -> [URL]
+        workingDirectory: URL? = nil,
+        includeOrcaSessions: Bool = false,
+        additionalConfigHomes: [String] = []) -> [URL]
     {
         if let directory = self.nonemptyLiteral(accountConfigDirectory) {
             return [self.directoryURL(directory, workingDirectory: workingDirectory)
@@ -64,6 +66,15 @@ public enum ClaudeConfigPaths {
                 }
             }
         }
+
+        self.appendOrcaAndAdditionalRoots(
+            into: &roots,
+            environment: pathEnvironment,
+            ownerHome: ownerHome,
+            fileManager: fileManager,
+            includeOrcaSessions: includeOrcaSessions,
+            additionalConfigHomes: additionalConfigHomes)
+
         var seen: Set<String> = []
         return roots.map(\.standardizedFileURL).filter { seen.insert($0.resolvingSymlinksInPath().path).inserted }
     }

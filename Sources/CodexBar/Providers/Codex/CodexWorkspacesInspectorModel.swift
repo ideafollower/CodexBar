@@ -21,6 +21,7 @@ final class CodexWorkspacesInspectorModel {
         let scopeSignature: String
         let historyDays: Int
         let hidePersonalInfo: Bool
+        var additionalCodexSessionsRoots: [URL] = []
     }
 
     typealias CachedSnapshotLoader = @Sendable (Configuration) async -> CodexLocalProjectUsageSnapshot?
@@ -60,7 +61,8 @@ final class CodexWorkspacesInspectorModel {
                 await fetcher.loadCachedCodexLocalProjectUsageSnapshot(
                     codexHomePath: configuration.codexHomePath,
                     historyDays: configuration.historyDays,
-                    hidePersonalInfo: configuration.hidePersonalInfo)
+                    hidePersonalInfo: configuration.hidePersonalInfo,
+                    additionalCodexSessionsRoots: configuration.additionalCodexSessionsRoots)
             },
             snapshotLoader: { configuration, forceRefresh, progress in
                 try await fetcher.loadCodexLocalProjectUsageSnapshot(
@@ -68,7 +70,8 @@ final class CodexWorkspacesInspectorModel {
                     codexHomePath: configuration.codexHomePath,
                     historyDays: configuration.historyDays,
                     hidePersonalInfo: configuration.hidePersonalInfo,
-                    progress: progress)
+                    progress: progress,
+                    additionalCodexSessionsRoots: configuration.additionalCodexSessionsRoots)
             })
     }
 

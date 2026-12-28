@@ -352,7 +352,8 @@ extension UsageStore {
                     calendar: self.settings.costUsageBucketCalendar)
                     .codexScanCatchUpStatus(
                         codexHomePath: account.homePath,
-                        historyDays: historyDays)
+                        historyDays: historyDays,
+                        additionalCodexSessionsRoots: account.additionalCodexSessionsRoots)
             }
         }
         return statuses
@@ -385,7 +386,8 @@ extension UsageStore {
             .advanceCodexScanCatchUp(
                 codexHomePath: account.homePath,
                 historyDays: historyDays,
-                scanDurationPerRefresh: durationBudget)
+                scanDurationPerRefresh: durationBudget,
+                additionalCodexSessionsRoots: account.additionalCodexSessionsRoots)
     }
 
     private func publishSpendDashboardCodexCostCatchUpActivity(

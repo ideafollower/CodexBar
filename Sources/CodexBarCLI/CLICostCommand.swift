@@ -81,6 +81,8 @@ extension CodexBarCLI {
         }
 
         let fetcher = CostUsageFetcher(totalsIn: bucketCalendar, refreshCodexArchives: forceRefresh)
+        let includeOrcaSessions = Self.orcaLocalHistoryEnabledFromDefaults()
+        let claudeAdditionalConfigHomes = Self.orcaClaudeAdditionalConfigHomes(from: config)
         let outputProviders = Self.costProviders(providers, groupBy: groupBy, format: format)
         let piSessionProcessContexts = await Self.piSessionProcessContextsForCost(
             providers: outputProviders,
@@ -103,6 +105,8 @@ extension CodexBarCLI {
                     provider: provider,
                     antigravityAdditionalProfileHomes:
                     config.providerConfig(for: provider.instanceID)?.antigravityAdditionalProfileHomes ?? [],
+                    claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
+                    includeOrcaSessions: includeOrcaSessions,
                     now: now,
                     forceRefresh: forceRefresh,
                     historyDays: historyDays,
@@ -199,6 +203,11 @@ extension CodexBarCLI {
         let tokensOnly = descriptor.tokenCost.presentation
             .showsTokensOnly(hasEstimates: snapshot.last30DaysCostUSD != nil)
         if tokensOnly || costIsEntirelyUnknown {
+            if let sessionText = Self.orcaRenderTokensOnlySessionCostText(
+                provider: provider, name: name, snapshot: snapshot, groupBy: groupBy, useColor: useColor)
+            {
+                return sessionText
+            }
             return Self.renderLocalTokenHistoryText(name: name, snapshot: snapshot, useColor: useColor)
         }
         // Provider-specific by design: Codex cost is explicitly an API-equivalent local-session estimate.
@@ -223,7 +232,7 @@ extension CodexBarCLI {
                 header: ([header, historyNotice].compactMap(\.self) + notices).joined(separator: "\n"),
                 snapshot: snapshot)
         }
-        if groupBy == .session, Self.costGroupingProviders.contains(provider) {
+        if groupBy == .session, Self.orcaSessionGroupingProviders.contains(provider) {
             return Self.renderSessionCostText(
                 provider: provider, header: ([header] + notices).joined(separator: "\n"), snapshot: snapshot)
         }
@@ -512,10 +521,11 @@ extension CodexBarCLI {
         return lines.joined(separator: "\n")
     }
 
-    private static func renderSessionCostText(
+    static func renderSessionCostText(
         provider: UsageProvider,
         header: String,
-        snapshot: CostUsageTokenSnapshot) -> String
+        snapshot: CostUsageTokenSnapshot,
+        hintOverride: String? = nil) -> String
     {
         let historyLabel = snapshot.periodLabel
         var lines = [header, "Conversations (\(historyLabel)):"]
@@ -534,7 +544,7 @@ extension CodexBarCLI {
             let modelLabel = Self.sessionModelLabel(session.modelBreakdowns.map(\.modelName))
             lines.append("\(modelLabel) · \(Self.sessionTimestampString(session.lastActivity))")
         }
-        lines.append(Self.costEstimateHint(provider: provider, snapshot: snapshot))
+        lines.append(hintOverride ?? Self.costEstimateHint(provider: provider, snapshot: snapshot))
         return lines.joined(separator: "\n")
     }
 
@@ -573,7 +583,7 @@ extension CodexBarCLI {
             : UsageFormatter.costEstimateHint(provider: provider)
     }
 
-    private static func costHeaderLine(_ header: String, useColor: Bool) -> String {
+    static func costHeaderLine(_ header: String, useColor: Bool) -> String {
         guard useColor else { return header }
         return "\u{001B}[1;36m\(header)\u{001B}[0m"
     }
@@ -603,7 +613,7 @@ extension CodexBarCLI {
     {
         // Provider-specific by design: text grouping relies on local session indexes while JSON preserves all.
         providers.filter {
-            !groupBy.requiresLocalSessionData || Self.costGroupingProviders.contains($0) || format == .json
+            !groupBy.requiresLocalSessionData || Self.orcaSupportsCostGrouping($0, groupBy: groupBy) || format == .json
         }
     }
 
@@ -621,7 +631,7 @@ extension CodexBarCLI {
             return false
         }
         // Provider-specific by design: only local session text bypasses Pi/OMP merging.
-        guard self.costGroupingProviders.contains(provider), groupBy == .session, format == .text
+        guard self.orcaSessionGroupingProviders.contains(provider), groupBy == .session, format == .text
         else { return includePiSessions }
         return false
     }
@@ -653,7 +663,7 @@ extension CodexBarCLI {
         jsonOnly: Bool)
     {
         guard !jsonOnly else { return }
-        let unsupported = providers.filter { !Self.costGroupingProviders.contains($0) }
+        let unsupported = providers.filter { !Self.orcaSupportsCostGrouping($0, groupBy: groupBy) }
         guard !unsupported.isEmpty else { return }
         let names = unsupported
             .map { ProviderDescriptorRegistry.descriptor(for: $0).metadata.displayName }
