@@ -520,7 +520,9 @@ struct SpendDashboardPane: View {
     }
 
     private var periodBinding: Binding<CostReportingPeriod> {
-        Binding(get: { self.controller.selectedPeriod }, set: self.controller.selectPeriod)
+        Binding(
+            get: { self.controller.selectedPeriod },
+            set: { self.controller.selectPeriod($0) })
     }
 }
 
