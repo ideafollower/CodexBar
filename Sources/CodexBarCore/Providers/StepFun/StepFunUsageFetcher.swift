@@ -12,10 +12,15 @@ public struct StepFunFlexibleNumber: Decodable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        self.value = (try? container.decode(Int.self)).map(Double.init)
-            ?? (try? container.decode(Double.self))
-            ?? (try? container.decode(String.self)).flatMap(Double.init)
-            ?? 0
+        if let intValue = try? container.decode(Int.self) {
+            self.value = Double(intValue)
+        } else if let doubleValue = try? container.decode(Double.self) {
+            self.value = doubleValue
+        } else if let stringValue = try? container.decode(String.self), let parsed = Double(stringValue) {
+            self.value = parsed
+        } else {
+            self.value = 0
+        }
     }
 
     public init(_ value: Double) {
@@ -30,9 +35,13 @@ public struct StepFunFlexibleTimestamp: Decodable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
-        self.value = (try? container.decode(String.self)).flatMap { Int64($0) }
-            ?? (try? container.decode(Int64.self))
-            ?? 0
+        if let stringValue = try? container.decode(String.self), let parsed = Int64(stringValue) {
+            self.value = parsed
+        } else if let intValue = try? container.decode(Int64.self) {
+            self.value = intValue
+        } else {
+            self.value = 0
+        }
     }
 
     public init(_ value: Int64) {

@@ -76,13 +76,30 @@ jobs:
             local-app-${{ matrix.runner }}-arm64-${{ hashFiles('Package.resolved', 'Package.swift') }}-
             local-app-${{ matrix.runner }}-arm64-
 
+      - name: Resolve SwiftPM dependencies (with retry)
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if swift package resolve; then
+              exit 0
+            fi
+            echo "swift package resolve failed (attempt ${attempt}/3), retrying in 10s..." >&2
+            sleep 10
+          done
+          exit 1
+
       - name: Build and package release CodexBar.app (arm64, ad-hoc)
         run: |
           set -euo pipefail
-          if [[ "$(uname -m)" != "arm64" ]]; then
-            export CODEXBAR_SKIP_LAUNCH_SMOKE=1
+          # Headless hosted VMs lack an Aqua/WebKit GUI session and crash during cold WebKit smoke
+          # maintenance; skip the GUI launch smoke and verify signature + resource bundles directly.
+          CODEXBAR_SKIP_LAUNCH_SMOKE=1 ./Scripts/package_app.sh release
+          codesign --verify --deep --strict CodexBar.app
+          if [[ "$(uname -m)" == "arm64" ]]; then
+            CODEXBAR_DISABLE_KEYCHAIN_ACCESS=1 CODEXBAR_RESOURCE_SMOKE=1 \
+              CodexBar.app/Contents/MacOS/CodexBar 2>&1 | grep -q "CODEXBAR_RESOURCE_SMOKE_OK"
+            CodexBar.app/Contents/Helpers/CodexBarCLI --version
           fi
-          ./Scripts/package_app.sh release
 
       - name: Archive CodexBar.app
         run: |
