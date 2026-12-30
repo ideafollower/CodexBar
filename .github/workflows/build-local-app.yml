@@ -3,7 +3,7 @@ name: Build Local macOS App
 on:
   push:
     branches:
-      - feat/orca-local-usage
+      - main
   workflow_dispatch:
     inputs:
       runner:
