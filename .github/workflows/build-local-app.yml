@@ -198,8 +198,10 @@ jobs:
           exit 1
 
       - name: Run focused Orca and gatekeeper tests
+        env:
+          CODEXBAR_TEST_NATIVE_TIMEOUT: "3000"
         run: |
           set -euo pipefail
           ./Scripts/regenerate-codex-parser-hash.sh --check
           node Scripts/check-app-locales.mjs
-          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"
+          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|OrcaTokenActivityAndOrderTests|SpendActivityHeatmapTests|ProviderBrowsingTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"

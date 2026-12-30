@@ -126,6 +126,8 @@ struct MenuBarPane: View {
                     .disabled(!self.settings.mergeIcons)
             }
 
+            ProviderOrderSettingsSection(settings: self.settings, store: self.store)
+
             Section(L("section_animation")) {
                 // Brand icons (including stacked rows, which require them) never draw blink frames.
                 Toggle(

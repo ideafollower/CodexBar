@@ -145,12 +145,28 @@ struct SettingsSidebarView: View {
     }
 
     private func providerRow(_ provider: UsageProvider) -> some View {
-        SettingsSidebarProviderRow(
+        let enabledOrder = self.displayedEnabledProviders
+        return SettingsSidebarProviderRow(
             provider: provider,
             store: self.store,
-            isEnabled: self.settings.enabledBinding(for: provider, metadata: self.store.metadata(for: provider)))
+            isEnabled: self.settings.enabledBinding(for: provider, metadata: self.store.metadata(for: provider)),
+            enabledOrder: enabledOrder,
+            onMoveEnabled: { direction in
+                if self.settings.moveEnabledProvider(provider.instanceID, direction: direction, in: enabledOrder) {
+                    self.settings.registerProviderOrderUndo(in: self.undoManager)
+                }
+            })
             .tag(SettingsPane.provider(provider.instanceID))
             .moveDisabled(!self.canReorderProviders)
+    }
+
+    private var displayedEnabledProviders: [ProviderInstanceID] {
+        let present = Set(self.settings.orderedProviders())
+        let enabled = self.store.enabledProvidersForDisplay().filter { present.contains($0) }
+        if self.settings.providersSortedByWeeklyReset {
+            return self.store.providersOrderedByWeeklyReset(enabled)
+        }
+        return enabled
     }
 
     private func restoreProviderOrder() {
@@ -255,11 +271,14 @@ struct SettingsSidebarProviderRow: View {
     let provider: UsageProvider
     let store: UsageStore
     @Binding var isEnabled: Bool
+    var enabledOrder: [ProviderInstanceID] = []
+    var onMoveEnabled: ((ProviderOrderMoveDirection) -> Void)?
 
     var body: some View {
         let enabled = self.isEnabled
         let name = self.store.metadata(for: self.provider).displayName
         let indicator = self.store.status(for: self.provider)?.indicator
+        let enabledIndex = enabled ? self.enabledOrder.firstIndex(of: self.provider.instanceID) : nil
         HStack(spacing: 8) {
             let icon = ProviderBrandIcon.image(for: self.provider).map(Image.init(nsImage:))
                 ?? Image(systemName: "circle.dotted")
@@ -291,6 +310,22 @@ struct SettingsSidebarProviderRow: View {
         .contextMenu {
             Button(enabled ? L("Disable") : L("Enable")) {
                 self.isEnabled.toggle()
+            }
+            if let enabledIndex, let onMoveEnabled, self.enabledOrder.count > 1 {
+                Divider()
+                if enabledIndex > 0 {
+                    Button(OrcaStrings.providerOrderMoveToTop) {
+                        onMoveEnabled(.top)
+                    }
+                    Button(OrcaStrings.providerOrderMoveUp) {
+                        onMoveEnabled(.up)
+                    }
+                }
+                if enabledIndex + 1 < self.enabledOrder.count {
+                    Button(OrcaStrings.providerOrderMoveDown) {
+                        onMoveEnabled(.down)
+                    }
+                }
             }
         }
         .accessibilityLabel(Self.accessibilityLabel(

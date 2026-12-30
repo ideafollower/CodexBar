@@ -338,6 +338,7 @@ struct SpendActivityHeatmapView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage("spendActivityViewMode") private var mode: SpendActivityViewMode = .daily
+    @AppStorage("spendActivityChartStyle") private var chartStyle: SpendActivityChartStyle = .bar
     @State private var series: SpendActivitySeries
 
     init(
@@ -362,36 +363,46 @@ struct SpendActivityHeatmapView: View {
         let heading = self.heading(totalTokens: totalTokens)
         VStack(alignment: .leading, spacing: 8) {
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     heading.fixedSize(horizontal: true, vertical: false)
                     Spacer()
-                    self.modePicker
+                    self.controls
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     heading
-                    self.modePicker
+                    self.controls
                 }
             }
 
             if hasActivity || hasUnknownCoverage {
-                switch self.mode {
-                case .daily:
-                    SpendActivityDailyGrid(
+                switch self.chartStyle {
+                case .bar:
+                    SpendActivityBarChartView(
                         series: self.series,
-                        totalTokens: totalTokens,
+                        mode: self.mode,
                         selectedDay: self.selectedDay,
                         onSelectDay: self.onSelectDay)
-                    self.dailyLegend
-                case .weekly, .cumulative:
-                    let weekly = self.series.weeklyActivity()
-                    let cumulative = self.mode == .cumulative
-                    SpendActivityWeekGrid(
-                        series: self.series,
-                        activity: cumulative ? weekly.cumulative() : weekly,
-                        cumulative: cumulative)
-                    self.caption(
-                        cumulative ? L("Running total") : L("Each column = 1 week"),
-                        showsUnavailable: cumulative ? hasUnknownCoverage : weekly.isCovered.contains(false))
+                    self.barCaption(hasUnknownCoverage: hasUnknownCoverage)
+                case .grid:
+                    switch self.mode {
+                    case .daily:
+                        SpendActivityDailyGrid(
+                            series: self.series,
+                            totalTokens: totalTokens,
+                            selectedDay: self.selectedDay,
+                            onSelectDay: self.onSelectDay)
+                        self.dailyLegend
+                    case .weekly, .cumulative:
+                        let weekly = self.series.weeklyActivity()
+                        let cumulative = self.mode == .cumulative
+                        SpendActivityWeekGrid(
+                            series: self.series,
+                            activity: cumulative ? weekly.cumulative() : weekly,
+                            cumulative: cumulative)
+                        self.caption(
+                            cumulative ? L("Running total") : L("Each column = 1 week"),
+                            showsUnavailable: cumulative ? hasUnknownCoverage : weekly.isCovered.contains(false))
+                    }
                 }
             } else {
                 Text(L("No activity in the last 12 months"))
@@ -426,6 +437,25 @@ struct SpendActivityHeatmapView: View {
         }
     }
 
+    private var controls: some View {
+        HStack(spacing: 8) {
+            self.chartStylePicker
+            self.modePicker
+        }
+    }
+
+    private var chartStylePicker: some View {
+        Picker(OrcaStrings.tokenActivityChartStyleLabel, selection: self.$chartStyle) {
+            ForEach(SpendActivityChartStyle.allCases) { style in
+                Text(style.title).tag(style)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .accessibilityIdentifier("spend-activity-chart-style-picker")
+    }
+
     private var modePicker: some View {
         Picker(L("View"), selection: self.$mode) {
             ForEach(SpendActivityViewMode.allCases) { mode in
@@ -435,6 +465,19 @@ struct SpendActivityHeatmapView: View {
         .labelsHidden()
         .pickerStyle(.segmented)
         .fixedSize()
+    }
+
+    private func barCaption(hasUnknownCoverage: Bool) -> some View {
+        let text: String = switch self.mode {
+        case .daily: OrcaStrings.tokenActivityDailyBarCaption
+        case .weekly: L("Each column = 1 week")
+        case .cumulative: L("Running total")
+        }
+        let showsUnavailable: Bool = switch self.mode {
+        case .daily, .cumulative: hasUnknownCoverage
+        case .weekly: self.series.weeklyActivity().isCovered.contains(false)
+        }
+        return self.caption(text, showsUnavailable: showsUnavailable)
     }
 
     private var dailyLegend: some View {
