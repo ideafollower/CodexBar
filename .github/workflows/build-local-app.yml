@@ -16,12 +16,16 @@ on:
           - macos-15
           - macos-26
       run_focused_tests:
-        description: Run focused Orca and gatekeeper tests before uploading
+        description: Run focused Orca and gatekeeper tests in a separate job
+        type: boolean
+        default: true
+      publish_release:
+        description: Publish or update a permanent GitHub Release on this fork
         type: boolean
         default: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-local-app-${{ github.ref }}
@@ -31,7 +35,7 @@ jobs:
   build-macos-app:
     name: Build (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -119,8 +123,81 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Publish GitHub Release (permanent archive)
+        if: ${{ github.repository != 'steipete/CodexBar' && (github.event_name == 'push' || inputs.publish_release) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source version.env
+          TAG="v${MARKETING_VERSION}-orca"
+          SHORT_SHA="${GITHUB_SHA:0:9}"
+          TITLE="CodexBar ${MARKETING_VERSION} (Orca)"
+          NOTES="$(printf 'CodexBar %s macOS arm64 ad-hoc release build with Orca local usage tracking (commit `%s`).\n\nBuilt by GitHub Actions Run #%s (`%s`): %s/%s/actions/runs/%s\n' \
+            "${MARKETING_VERSION}" "${SHORT_SHA}" "${GITHUB_RUN_NUMBER}" "${{ matrix.runner }}" \
+            "${GITHUB_SERVER_URL}" "${GITHUB_REPOSITORY}" "${GITHUB_RUN_ID}")"
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "${TITLE}" \
+              --notes "${NOTES}" || true
+          else
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --title "${TITLE}" --notes "${NOTES}" || true
+          fi
+          gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+
+  focused-tests:
+    name: Focused Tests (${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }})
+    if: ${{ github.event_name == 'push' || inputs.run_focused_tests }}
+    runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select newest Xcode
+        run: |
+          set -euo pipefail
+          XCODE_APP="$(ls -d /Applications/Xcode_[2-9][0-9]*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [[ -z "${XCODE_APP}" ]]; then
+            XCODE_APP="$(ls -d /Applications/Xcode_*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "${XCODE_APP}" ]]; then
+            echo "ERROR: No Xcode.app found in /Applications" >&2
+            ls -la /Applications >&2
+            exit 1
+          fi
+          sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          echo "DEVELOPER_DIR=${XCODE_APP}/Contents/Developer" >> "$GITHUB_ENV"
+          /usr/bin/xcodebuild -version
+          swift --version
+
+      - name: Cache SwiftPM test build and packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            ~/Library/Caches/org.swift.swiftpm
+          key: local-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved', 'Package.swift') }}-${{ github.sha }}
+          restore-keys: |
+            local-tests-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved', 'Package.swift') }}-
+            local-tests-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Resolve SwiftPM dependencies (with retry)
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if swift package resolve; then
+              exit 0
+            fi
+            echo "swift package resolve failed (attempt ${attempt}/3), retrying in 10s..." >&2
+            sleep 10
+          done
+          exit 1
+
       - name: Run focused Orca and gatekeeper tests
-        if: ${{ github.event_name == 'push' || inputs.run_focused_tests }}
         run: |
           set -euo pipefail
           ./Scripts/regenerate-codex-parser-hash.sh --check
