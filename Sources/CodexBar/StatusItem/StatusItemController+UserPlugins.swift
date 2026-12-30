@@ -386,21 +386,31 @@ struct UserPluginMenuCardView: View {
     static func fingerprint(
         snapshot: UsageSnapshot?, error: String?, resetStyle: ResetTimeDisplayStyle, now: Date = .now) -> String
     {
-        let resets = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
+        let resets: [String] = [snapshot?.primary, snapshot?.secondary, snapshot?.tertiary].map { window in
             window.flatMap { UsageFormatter.resetLine(for: $0, style: resetStyle, now: now) } ?? ""
         }
-        return ([
+        let updatedAt = snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none"
+        let detailsCount = String(snapshot?.details.count ?? 0)
+        let lastKnownMessage: String
+        if error == nil {
+            lastKnownMessage = ""
+        } else {
+            lastKnownMessage = snapshot.map {
+                LastKnownUsagePresentation.message(capturedAt: $0.updatedAt, now: now)
+            } ?? ""
+        }
+        var parts: [String] = [
             codexBarLocalizationSignature(),
-            snapshot?.updatedAt.timeIntervalSinceReferenceDate.description ?? "none",
-            String(snapshot?.details.count ?? 0),
+            updatedAt,
+            detailsCount,
             snapshot?.primary?.title ?? "",
             snapshot?.secondary?.title ?? "",
             snapshot?.tertiary?.title ?? "",
             error ?? "",
-            error == nil ? "" : snapshot.map {
-                LastKnownUsagePresentation.message(capturedAt: $0.updatedAt, now: now)
-            } ?? "",
-        ] + resets).joined(separator: "|")
+            lastKnownMessage,
+        ]
+        parts.append(contentsOf: resets)
+        return parts.joined(separator: "|")
     }
 }
 #endif
