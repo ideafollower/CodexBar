@@ -241,6 +241,7 @@ public struct CostUsageFetcher: Sendable {
         antigravityAdditionalProfileHomes: [String] = [],
         claudeAdditionalConfigHomes: [String] = [],
         includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false,
         additionalCodexSessionsRoots: [URL] = [],
         now: Date = Date(),
         forceRefresh: Bool = false,
@@ -276,6 +277,7 @@ public struct CostUsageFetcher: Sendable {
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
             includeOrcaSessions: includeOrcaSessions,
+            includeT3Sessions: includeT3Sessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -299,6 +301,7 @@ public struct CostUsageFetcher: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
         includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false,
         additionalCodexSessionsRoots: [URL] = [],
         now: Date = Date(),
         forceRefresh: Bool = false,
@@ -353,6 +356,7 @@ public struct CostUsageFetcher: Sendable {
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
             includeOrcaSessions: includeOrcaSessions,
+            includeT3Sessions: includeT3Sessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -547,6 +551,7 @@ public struct CostUsageFetcher: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
         includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false,
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -570,6 +575,7 @@ public struct CostUsageFetcher: Sendable {
             environment: environment,
             antigravityAdditionalProfileHomes: antigravityAdditionalProfileHomes,
             includeOrcaSessions: includeOrcaSessions,
+            includeT3Sessions: includeT3Sessions,
             now: now,
             forceRefresh: forceRefresh,
             allowVertexClaudeFallback: allowVertexClaudeFallback,
@@ -594,6 +600,7 @@ public struct CostUsageFetcher: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         antigravityAdditionalProfileHomes: [String] = [],
         includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false,
         now: Date = Date(),
         forceRefresh: Bool = false,
         allowVertexClaudeFallback: Bool = false,
@@ -700,7 +707,11 @@ public struct CostUsageFetcher: Sendable {
         // Provider-specific by design: Antigravity uses recognized local stores without generic pricing or cache scans.
         if provider == .antigravity {
             return try await localResult(self.loadPricedAntigravityLocalSnapshot(
-                context: Self.orcaAntigravityContext(environment, antigravityAdditionalProfileHomes, includeOrcaSessions),
+                context: Self.orcaAntigravityContext(
+                    environment,
+                    antigravityAdditionalProfileHomes,
+                    includeOrcaSessions,
+                    includeT3Sessions),
                 historyDays: clampedHistoryDays,
                 calendar: fallbackCalendar,
                 pricing: pricing(

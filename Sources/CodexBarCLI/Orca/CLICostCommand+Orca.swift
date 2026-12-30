@@ -10,6 +10,10 @@ extension CodexBarCLI {
         Self.boolFromAppDefaults("orcaLocalHistoryEnabled") ?? true
     }
 
+    static func t3AntigravityLocalHistoryEnabledFromDefaults() -> Bool {
+        Self.boolFromAppDefaults("t3AntigravityLocalHistoryEnabled") ?? true
+    }
+
     static func orcaClaudeAdditionalConfigHomes(from config: CodexBarConfig) -> [String] {
         // Provider-specific by design: extra Claude config homes are stored on the Claude provider config.
         config.providerConfig(for: UsageProvider.claude.instanceID)?.claudeAdditionalConfigHomes ?? []

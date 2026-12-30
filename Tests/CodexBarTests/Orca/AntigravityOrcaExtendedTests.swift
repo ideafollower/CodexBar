@@ -29,6 +29,7 @@ struct AntigravityOrcaExtendedTests {
         _ fixture: Fixture,
         homes: [String] = [],
         includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false,
         estimateCost: Bool = false,
         sessionWindow: ClosedRange<String>? = nil) throws -> AntigravityLocalReader.DailyReportResult
     {
@@ -36,7 +37,8 @@ struct AntigravityOrcaExtendedTests {
             context: .init(
                 environment: fixture.environment,
                 additionalProfileHomes: homes,
-                includeOrcaSessions: includeOrcaSessions),
+                includeOrcaSessions: includeOrcaSessions,
+                includeT3Sessions: includeT3Sessions),
             calendar: Fixture.calendar,
             estimateCost: estimateCost,
             sessionWindow: sessionWindow,
@@ -153,6 +155,68 @@ struct AntigravityOrcaExtendedTests {
         let both = try self.report(fixture, homes: [root.path], includeOrcaSessions: true)
         #expect(both.coverage == .complete)
         #expect(both.report.summary?.totalTokens == 374)
+    }
+
+    @Test
+    func `includeT3Sessions discovers t3 antigravity slots reads titles and deduplicates manual homes`() throws {
+        let fixture = try Fixture()
+        try fixture.database("primary", blobs: [Fixture.blob()])
+
+        let slot = fixture.root.appendingPathComponent(
+            ".t3/userdata/providers/antigravity/hash-slot-1",
+            isDirectory: true)
+        let acpDir = slot.appendingPathComponent("antigravity-acp", isDirectory: true)
+        let conversations = acpDir.appendingPathComponent("conversations", isDirectory: true)
+        try FileManager.default.createDirectory(at: conversations, withIntermediateDirectories: true)
+        let sourceDB = try fixture.database("t3-conv-1", blobs: [Fixture.blob()])
+        try FileManager.default.moveItem(at: sourceDB, to: conversations.appendingPathComponent("t3-conv-1.db"))
+        try Self.createSummaryDB(
+            at: acpDir.appendingPathComponent("conversation_summaries.db"),
+            rows: [(id: "t3-conv-1", title: "T3 Code Session Title")])
+
+        let off = try self.report(fixture, includeT3Sessions: false)
+        #expect(off.report.summary?.totalTokens == 187)
+
+        let autoOn = try self.report(fixture, includeT3Sessions: true)
+        #expect(autoOn.coverage == .complete)
+        #expect(autoOn.report.summary?.totalTokens == 374)
+        #expect(autoOn.sessions.first(where: { $0.sessionID == "t3-conv-1" })?.title == "T3 Code Session Title")
+
+        // Listing the same T3 slot in additionalProfileHomes must not double-count.
+        let both = try self.report(fixture, homes: [slot.path], includeT3Sessions: true)
+        #expect(both.coverage == .complete)
+        #expect(both.report.summary?.totalTokens == 374)
+
+        let scopeOff = CostUsageFetcher.antigravityHistoryScope(
+            environment: fixture.environment,
+            additionalProfileHomes: [],
+            includeOrcaSessions: false,
+            includeT3Sessions: false)
+        let scopeOn = CostUsageFetcher.antigravityHistoryScope(
+            environment: fixture.environment,
+            additionalProfileHomes: [],
+            includeOrcaSessions: false,
+            includeT3Sessions: true)
+        #expect(scopeOff != scopeOn)
+        #expect(scopeOn.contains("hash-slot-1/antigravity-acp/conversations"))
+    }
+
+    @Test
+    @MainActor
+    func `t3AntigravityLocalHistoryEnabled defaults true and updates dashboard configuration`() {
+        let settings = testSettingsStore(suiteName: "AntigravityT3SettingsTests")
+        let store = UsageStore(fetcher: UsageFetcher(), browserDetection: BrowserDetection(), settings: settings)
+        #expect(settings.t3AntigravityLocalHistoryEnabled == true)
+        let revisionBefore = settings.costUsageSettingsRevision
+        let configOn = SpendDashboardSource.configuration(settings: settings, store: store)
+        #expect(configOn.t3AntigravityLocalHistoryEnabled == true)
+
+        settings.t3AntigravityLocalHistoryEnabled = false
+        #expect(settings.costUsageSettingsRevision == revisionBefore &+ 1)
+        let configOff = SpendDashboardSource.configuration(settings: settings, store: store)
+        #expect(configOff.t3AntigravityLocalHistoryEnabled == false)
+        #expect(!configOn.hasSameSourceInputs(as: configOff))
+        #expect(configOn.menuOwnershipFingerprint != configOff.menuOwnershipFingerprint)
     }
 
     @Test

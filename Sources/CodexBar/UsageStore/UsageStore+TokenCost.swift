@@ -182,6 +182,7 @@ extension UsageStore {
             .antigravityAdditionalProfileHomes ?? []
         let claudeAdditionalConfigHomes = self.settings.claudeAdditionalConfigHomes
         let includeOrcaSessions = self.settings.orcaLocalHistoryEnabled
+        let includeT3Sessions = self.settings.t3AntigravityLocalHistoryEnabled
         let scopedCodexHomePath = codexHomePath?.trimmingCharacters(in: .whitespacesAndNewlines)
         let additionalCodexSessionsRoots = self.orcaAdditionalCodexSessionsRoots(
             for: provider, scopedCodexHomePath: scopedCodexHomePath)
@@ -200,6 +201,7 @@ extension UsageStore {
                     environment: environment,
                     antigravityAdditionalProfileHomes: antigravityProfileHomes,
                     includeOrcaSessions: includeOrcaSessions,
+                    includeT3Sessions: includeT3Sessions,
                     additionalCodexSessionsRoots: additionalCodexSessionsRoots,
                     now: now,
                     forceRefresh: force,

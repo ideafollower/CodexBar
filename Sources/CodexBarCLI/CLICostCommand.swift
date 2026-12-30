@@ -82,6 +82,7 @@ extension CodexBarCLI {
 
         let fetcher = CostUsageFetcher(totalsIn: bucketCalendar, refreshCodexArchives: forceRefresh)
         let includeOrcaSessions = Self.orcaLocalHistoryEnabledFromDefaults()
+        let includeT3Sessions = Self.t3AntigravityLocalHistoryEnabledFromDefaults()
         let claudeAdditionalConfigHomes = Self.orcaClaudeAdditionalConfigHomes(from: config)
         let outputProviders = Self.costProviders(providers, groupBy: groupBy, format: format)
         let piSessionProcessContexts = await Self.piSessionProcessContextsForCost(
@@ -107,6 +108,7 @@ extension CodexBarCLI {
                     config.providerConfig(for: provider.instanceID)?.antigravityAdditionalProfileHomes ?? [],
                     claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
                     includeOrcaSessions: includeOrcaSessions,
+                    includeT3Sessions: includeT3Sessions,
                     now: now,
                     forceRefresh: forceRefresh,
                     historyDays: historyDays,

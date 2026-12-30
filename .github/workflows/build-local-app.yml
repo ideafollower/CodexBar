@@ -204,4 +204,4 @@ jobs:
           set -euo pipefail
           ./Scripts/regenerate-codex-parser-hash.sh --check
           node Scripts/check-app-locales.mjs
-          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|OrcaTokenActivityAndOrderTests|SpendActivityHeatmapTests|ProviderBrowsingTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"
+          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|OrcaTokenActivityAndOrderTests|SpendActivityHeatmapTests|SpendDashboardDailyLedgerTests|ProviderBrowsingTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"

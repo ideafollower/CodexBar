@@ -28,6 +28,58 @@ struct SpendActivityBarChartModel: Equatable {
         let isCovered: Bool
     }
 
+    struct YScale: Equatable {
+        let domain: ClosedRange<Double>
+        let ticks: [Double]
+
+        static func make(peakTokens: Int) -> Self {
+            guard peakTokens > 0 else {
+                return Self(domain: 0...1, ticks: [0])
+            }
+            let target = Double(peakTokens) * 1.06
+            let best = Self.niceUpperAndStep(for: target)
+            let ticks = (0...best.intervals).map { Double($0) * best.step }
+            return Self(domain: 0...best.upper, ticks: ticks)
+        }
+
+        private static func niceUpperAndStep(for target: Double) -> (upper: Double, step: Double, intervals: Int) {
+            guard target.isFinite, target > 0 else { return (1, 1, 1) }
+            let mantissas: [Double] = [1, 2, 2.5, 5]
+            let baseExponent = floor(log10(target))
+            var bestUpper = Double.infinity
+            var bestStep = 1.0
+            var bestIntervals = 4
+
+            for intervals in [3, 4, 5] {
+                let rawStep = target / Double(intervals)
+                let stepExponent = floor(log10(rawStep))
+                for expOffset in -1...1 {
+                    let power = pow(10.0, stepExponent + Double(expOffset))
+                    for mantissa in mantissas {
+                        let step = mantissa * power
+                        guard step >= 1, step.rounded() == step else { continue }
+                        let upper = step * Double(intervals)
+                        guard upper >= target else { continue }
+                        let isBetter = upper < bestUpper
+                            || (upper == bestUpper && intervals < bestIntervals)
+                        if isBetter {
+                            bestUpper = upper
+                            bestStep = step
+                            bestIntervals = intervals
+                        }
+                    }
+                }
+            }
+
+            if !bestUpper.isFinite {
+                let fallbackStep = max(1, pow(10.0, baseExponent))
+                let intervals = max(1, Int(ceil(target / fallbackStep)))
+                return (fallbackStep * Double(intervals), fallbackStep, intervals)
+            }
+            return (bestUpper, bestStep, bestIntervals)
+        }
+    }
+
     static let dailyVisibleDays = 45
 
     let mode: SpendActivityViewMode
@@ -112,10 +164,7 @@ struct SpendActivityBarChartModel: Equatable {
     }
 
     var yDomain: ClosedRange<Double> {
-        let peak = Double(self.peakEntry?.tokens ?? 0)
-        let padded = peak * 1.15
-        let upper = max(1.0, padded.isFinite ? padded : peak)
-        return 0...upper
+        self.yScale(forVisibleStart: nil).domain
     }
 
     var needsHorizontalScroll: Bool {
@@ -129,6 +178,42 @@ struct SpendActivityBarChartModel: Equatable {
     var initialScrollPosition: Date {
         let target = self.domain.upperBound.addingTimeInterval(-self.visibleDuration)
         return max(self.domain.lowerBound, target)
+    }
+
+    func clampedScrollPosition(_ proposed: Date) -> Date {
+        guard self.needsHorizontalScroll else { return self.domain.lowerBound }
+        let maxStart = max(self.domain.lowerBound, self.domain.upperBound.addingTimeInterval(-self.visibleDuration))
+        return min(max(proposed, self.domain.lowerBound), maxStart)
+    }
+
+    func visibleWindow(startingAt scrollPosition: Date) -> ClosedRange<Date> {
+        guard self.needsHorizontalScroll else { return self.domain }
+        let start = self.clampedScrollPosition(scrollPosition)
+        let end = min(self.domain.upperBound, start.addingTimeInterval(self.visibleDuration))
+        return start...max(start, end)
+    }
+
+    func peakEntry(in window: ClosedRange<Date>) -> Entry? {
+        self.entries
+            .filter { entry in
+                entry.isCovered
+                    && entry.tokens > 0
+                    && entry.endDate > window.lowerBound
+                    && entry.date < window.upperBound
+            }
+            .max { lhs, rhs in
+                if lhs.tokens != rhs.tokens { return lhs.tokens < rhs.tokens }
+                return lhs.date < rhs.date
+            }
+    }
+
+    func yScale(forVisibleStart scrollPosition: Date?) -> YScale {
+        let peak: Entry? = if self.needsHorizontalScroll, let scrollPosition {
+            self.peakEntry(in: self.visibleWindow(startingAt: scrollPosition))
+        } else {
+            self.peakEntry
+        }
+        return YScale.make(peakTokens: peak?.tokens ?? 0)
     }
 
     func entry(at date: Date) -> Entry? {
@@ -156,17 +241,43 @@ struct SpendActivityBarChartView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @State private var hoveredEntryID: Int?
+    @State private var scrollPositionX: Date
+
+    init(
+        series: SpendActivitySeries,
+        mode: SpendActivityViewMode,
+        selectedDay: Date?,
+        onSelectDay: ((Date?) -> Void)?)
+    {
+        self.series = series
+        self.mode = mode
+        self.selectedDay = selectedDay
+        self.onSelectDay = onSelectDay
+        let initial = SpendActivityBarChartModel.make(series: series, mode: mode).initialScrollPosition
+        self._scrollPositionX = State(initialValue: initial)
+    }
 
     var body: some View {
         let model = SpendActivityBarChartModel.make(series: self.series, mode: self.mode)
         let palette = SpendActivityPalette(colorScheme: self.colorScheme, contrast: self.contrast)
         let inspected = self.inspectedEntry(in: model)
+        let visibleStart: Date? = model.needsHorizontalScroll ? self.scrollPositionX : nil
+        let visiblePeak: SpendActivityBarChartModel.Entry? = visibleStart.flatMap {
+            model.peakEntry(in: model.visibleWindow(startingAt: $0))
+        } ?? model.peakEntry
+        let yScale = model.yScale(forVisibleStart: visibleStart)
         VStack(alignment: .leading, spacing: 8) {
-            self.inspectionRow(model: model, inspected: inspected)
-            self.chartContainer(model: model, palette: palette, inspected: inspected)
+            self.inspectionRow(model: model, inspected: inspected, visiblePeak: visiblePeak)
+            self.chartContainer(model: model, yScale: yScale, palette: palette, inspected: inspected)
         }
-        .onChange(of: self.mode) { _, _ in
+        .onChange(of: self.mode) { _, newMode in
             self.hoveredEntryID = nil
+            self.scrollPositionX = SpendActivityBarChartModel.make(series: self.series, mode: newMode)
+                .initialScrollPosition
+        }
+        .onChange(of: self.series.today) { _, _ in
+            self.scrollPositionX = SpendActivityBarChartModel.make(series: self.series, mode: self.mode)
+                .initialScrollPosition
         }
     }
 
@@ -186,7 +297,8 @@ struct SpendActivityBarChartView: View {
     @ViewBuilder
     private func inspectionRow(
         model: SpendActivityBarChartModel,
-        inspected: SpendActivityBarChartModel.Entry?) -> some View
+        inspected: SpendActivityBarChartModel.Entry?,
+        visiblePeak: SpendActivityBarChartModel.Entry?) -> some View
     {
         HStack(spacing: 8) {
             if let inspected {
@@ -195,7 +307,21 @@ struct SpendActivityBarChartView: View {
                 Text(self.entryTokenText(inspected))
                     .fontWeight(.semibold)
                     .monospacedDigit()
-            } else if let peak = model.peakEntry {
+            } else if model.needsHorizontalScroll,
+                      let visiblePeak,
+                      let yearPeak = model.peakEntry,
+                      visiblePeak.id != yearPeak.id
+            {
+                Text(OrcaStrings.tokenActivityVisiblePeakLabel)
+                    .foregroundStyle(.secondary)
+                Text("\(self.entryDateText(visiblePeak)) · \(self.entryTokenText(visiblePeak))")
+                    .monospacedDigit()
+                Text("·")
+                    .foregroundStyle(.tertiary)
+                Text("\(OrcaStrings.tokenActivityYearPeakLabel) \(self.entryTokenText(yearPeak))")
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            } else if let peak = visiblePeak ?? model.peakEntry {
                 Text(OrcaStrings.tokenActivityPeakLabel)
                     .foregroundStyle(.secondary)
                 Text("\(self.entryDateText(peak)) · \(self.entryTokenText(peak))")
@@ -210,21 +336,23 @@ struct SpendActivityBarChartView: View {
     @ViewBuilder
     private func chartContainer(
         model: SpendActivityBarChartModel,
+        yScale: SpendActivityBarChartModel.YScale,
         palette: SpendActivityPalette,
         inspected: SpendActivityBarChartModel.Entry?) -> some View
     {
         if model.needsHorizontalScroll {
-            self.chart(model: model, palette: palette, inspected: inspected)
+            self.chart(model: model, yScale: yScale, palette: palette, inspected: inspected)
                 .chartScrollableAxes(.horizontal)
                 .chartXVisibleDomain(length: model.visibleDuration)
-                .chartScrollPosition(initialX: model.initialScrollPosition)
+                .chartScrollPosition(x: self.$scrollPositionX)
         } else {
-            self.chart(model: model, palette: palette, inspected: inspected)
+            self.chart(model: model, yScale: yScale, palette: palette, inspected: inspected)
         }
     }
 
     private func chart(
         model: SpendActivityBarChartModel,
+        yScale: SpendActivityBarChartModel.YScale,
         palette: SpendActivityPalette,
         inspected: SpendActivityBarChartModel.Entry?) -> some View
     {
@@ -248,7 +376,8 @@ struct SpendActivityBarChartView: View {
         }
         .chartLegend(.hidden)
         .chartXScale(domain: model.domain, range: .plotDimension(startPadding: 10, endPadding: 10))
-        .chartYScale(domain: model.yDomain)
+        .chartYScale(domain: yScale.domain)
+        .animation(.easeOut(duration: 0.18), value: yScale)
         .chartXAxis {
             if self.mode == .daily {
                 AxisMarks(values: .stride(by: .day, count: 7)) { value in
@@ -277,7 +406,7 @@ struct SpendActivityBarChartView: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .leading, values: yScale.ticks) { value in
                 AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
                 AxisValueLabel {
                     if let tokens = value.as(Double.self) {

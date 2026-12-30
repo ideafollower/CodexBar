@@ -9,6 +9,7 @@ This fork adds automatic machine-local Orca session history tracking for **Antig
 ## Preference & Scope
 
 - **Usage & Spend → Include Orca local usage** (`orcaLocalHistoryEnabled` user default, **on by default**, read by both the macOS app and `codexbar cost` / `codexbar serve`).
+- **Usage & Spend → Include T3 Antigravity local usage** (`t3AntigravityLocalHistoryEnabled` user default, **on by default**, read by both the macOS app and `codexbar cost` / `codexbar serve`) — automatically discovers non-symlink Antigravity conversation stores under `~/.t3/userdata/providers/antigravity/*`.
 - Does not change sign-in, live quotas, or explicit single-account/scoped home overrides.
 
 ## Data Sources

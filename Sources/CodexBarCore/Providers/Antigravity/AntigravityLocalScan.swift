@@ -5,15 +5,18 @@ extension AntigravityLocalReader {
         let home: URL
         let additionalProfileHomes: [String]
         let includeOrcaSessions: Bool
+        let includeT3Sessions: Bool
         @ProcessEnvironment private(set) var environment: [String: String]
 
         init(
             environment: [String: String],
             additionalProfileHomes: [String] = [],
-            includeOrcaSessions: Bool = false)
+            includeOrcaSessions: Bool = false,
+            includeT3Sessions: Bool = false)
         {
             self.additionalProfileHomes = additionalProfileHomes
             self.includeOrcaSessions = includeOrcaSessions
+            self.includeT3Sessions = includeT3Sessions
             self.environment = environment
             self.home = environment["HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? FileManager.default.homeDirectoryForCurrentUser
@@ -47,6 +50,10 @@ extension AntigravityLocalReader {
                    environment: self.environment, homeDirectory: self.home)
             {
                 roots.append(orcaRoot)
+            }
+            if self.includeT3Sessions {
+                roots.append(contentsOf: OrcaLocalPaths.t3AntigravityDatabaseRoots(
+                    environment: self.environment, homeDirectory: self.home))
             }
             var seen: Set<String> = []
             return roots.filter {
@@ -257,12 +264,14 @@ extension CostUsageFetcher {
     package static func antigravityHistoryScope(
         environment: [String: String],
         additionalProfileHomes: [String],
-        includeOrcaSessions: Bool = false) -> String
+        includeOrcaSessions: Bool = false,
+        includeT3Sessions: Bool = false) -> String
     {
         let context = AntigravityLocalReader.Context(
             environment: environment,
             additionalProfileHomes: additionalProfileHomes,
-            includeOrcaSessions: includeOrcaSessions)
+            includeOrcaSessions: includeOrcaSessions,
+            includeT3Sessions: includeT3Sessions)
         return Set((context.databaseRoots + [context.cacheRoot])
             .map { $0.standardizedFileURL.resolvingSymlinksInPath().path })
             .sorted().joined(separator: "\0")

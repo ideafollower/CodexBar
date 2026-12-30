@@ -6,6 +6,7 @@ import Foundation
 public enum OrcaLocalPaths {
     private static let maxClaudeScanDepth = 3
     private static let maxClaudeVisitedEntries = 512
+    private static let maxT3AntigravitySlots = 256
 
     private static let skippedClaudeDirectoryNames: Set<String> = [
         "cache",
@@ -49,10 +50,9 @@ public enum OrcaLocalPaths {
             isLinux: isLinux)
     }
 
-    static func dataDirectory(
+    private static func resolvedHomeDirectory(
         environment: [String: String],
-        homeDirectory: URL? = nil,
-        isLinux: Bool) -> URL?
+        homeDirectory: URL?) -> (url: URL, isSynthetic: Bool, underTests: Bool)
     {
         let hostHome = FileManager.default.homeDirectoryForCurrentUser
             .standardizedFileURL.resolvingSymlinksInPath().path
@@ -75,6 +75,20 @@ public enum OrcaLocalPaths {
             resolvedHome = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
             homeIsSynthetic = false
         }
+        return (resolvedHome, homeIsSynthetic, underTests)
+    }
+
+    static func dataDirectory(
+        environment: [String: String],
+        homeDirectory: URL? = nil,
+        isLinux: Bool) -> URL?
+    {
+        let hostHome = FileManager.default.homeDirectoryForCurrentUser
+            .standardizedFileURL.resolvingSymlinksInPath().path
+        let home = self.resolvedHomeDirectory(environment: environment, homeDirectory: homeDirectory)
+        let resolvedHome = home.url
+        let homeIsSynthetic = home.isSynthetic
+        let underTests = home.underTests
 
         if isLinux {
             if let rawXDG = environment["XDG_CONFIG_HOME"]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -116,6 +130,84 @@ public enum OrcaLocalPaths {
     {
         self.dataDirectory(environment: environment, homeDirectory: homeDirectory)?
             .appendingPathComponent("agy-sessions", isDirectory: true)
+    }
+
+    public static func t3AntigravityProvidersRoot(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        homeDirectory: URL? = nil) -> URL?
+    {
+        let home = self.resolvedHomeDirectory(environment: environment, homeDirectory: homeDirectory)
+        if home.underTests, !home.isSynthetic {
+            return nil
+        }
+        // Provider-specific by design: T3 Code stores Antigravity userdata under ~/.t3/userdata/providers/antigravity.
+        let providerDirectoryName = "antigravity"
+        return home.url
+            .appendingPathComponent(".t3", isDirectory: true)
+            .appendingPathComponent("userdata", isDirectory: true)
+            .appendingPathComponent("providers", isDirectory: true)
+            .appendingPathComponent(providerDirectoryName, isDirectory: true)
+    }
+
+    public static func t3AntigravityDatabaseRoots(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        homeDirectory: URL? = nil,
+        fileManager: FileManager = .default) -> [URL]
+    {
+        guard let root = self.t3AntigravityProvidersRoot(
+            environment: environment, homeDirectory: homeDirectory),
+            self.isSafeNonSymlinkDirectory(root, fileManager: fileManager)
+        else { return [] }
+
+        let children = (try? fileManager.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles])) ?? []
+        let sortedSlots = children
+            .sorted { $0.path < $1.path }
+            .prefix(self.maxT3AntigravitySlots)
+
+        // Provider-specific by design: T3 Code Antigravity slots hold standard Antigravity conversation layouts.
+        let relativeLayouts: [[String]] = [
+            ["antigravity-acp", "conversations"],
+            ["antigravity-cli", "conversations"],
+            ["antigravity", "conversations"],
+            ["antigravity"],
+            ["conversations"],
+        ]
+
+        var results: [URL] = []
+        var seen: Set<String> = []
+        for slot in sortedSlots {
+            let name = slot.lastPathComponent
+            guard !name.hasPrefix("."),
+                  self.isSafeNonSymlinkDirectory(slot, fileManager: fileManager)
+            else { continue }
+            for layout in relativeLayouts {
+                guard let directory = self.safeDescendantDirectory(
+                    from: slot, components: layout, fileManager: fileManager)
+                else { continue }
+                let standardized = directory.standardizedFileURL
+                let canonical = standardized.resolvingSymlinksInPath().path
+                if seen.insert(canonical).inserted {
+                    results.append(standardized)
+                }
+            }
+        }
+        return results
+    }
+
+    private static func safeDescendantDirectory(
+        from root: URL,
+        components: [String],
+        fileManager: FileManager) -> URL?
+    {
+        var current = root
+        for component in components {
+            current = current.appendingPathComponent(component, isDirectory: true)
+            guard self.isSafeNonSymlinkDirectory(current, fileManager: fileManager) else { return nil }
+        }
+        return current
     }
 
     public static func codexSessionsRoots(

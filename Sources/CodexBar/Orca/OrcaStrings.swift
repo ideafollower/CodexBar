@@ -25,6 +25,18 @@ enum OrcaStrings {
                 "不影响登录或实时配额。")
     }
 
+    static var includeT3AntigravityUsageTitle: String {
+        self.localized(en: "Include T3 Antigravity local usage", zhHans: "包含 T3 Antigravity 本地用量")
+    }
+
+    static var includeT3AntigravityUsageHelp: String {
+        self.localized(
+            en: "Automatically scan Antigravity local usage under ~/.t3/userdata/providers/antigravity/*. " +
+                "Does not change sign-in or live quotas.",
+            zhHans: "自动扫描 ~/.t3/userdata/providers/antigravity/* 下的 Antigravity 本地用量。" +
+                "不影响登录或实时配额。")
+    }
+
     static var additionalClaudeConfigHomesTitle: String {
         self.localized(en: "Additional Claude config homes", zhHans: "额外的 Claude 配置目录")
     }
@@ -56,10 +68,72 @@ enum OrcaStrings {
         self.localized(en: "Peak", zhHans: "峰值")
     }
 
+    static var tokenActivityVisiblePeakLabel: String {
+        self.localized(en: "Visible peak", zhHans: "当前区间峰值")
+    }
+
+    static var tokenActivityYearPeakLabel: String {
+        self.localized(en: "Year peak", zhHans: "全年峰值")
+    }
+
     static var tokenActivityDailyBarCaption: String {
         self.localized(
             en: "Scroll horizontally to browse the last year. Click a bar to filter by day.",
             zhHans: "支持横向滚动查看近一年记录，点击柱条可按天筛选。")
+    }
+
+    // MARK: - Daily Ledger Sort & Pagination
+
+    static var dailyLedgerSortLabel: String {
+        self.localized(en: "Sort by", zhHans: "排序")
+    }
+
+    static var dailyLedgerSortDay: String {
+        self.localized(en: "Date", zhHans: "日期")
+    }
+
+    static var dailyLedgerSortTokens: String {
+        self.localized(en: "Tokens", zhHans: "Token 用量")
+    }
+
+    static var dailyLedgerSortRequests: String {
+        self.localized(en: "Requests", zhHans: "请求数量")
+    }
+
+    static var dailyLedgerSortSpend: String {
+        self.localized(en: "Estimated spend", zhHans: "估算支出")
+    }
+
+    static var dailyLedgerSortDescendingHelp: String {
+        self.localized(en: "Descending (highest or newest first)", zhHans: "降序（从高到低 / 最新在前）")
+    }
+
+    static var dailyLedgerSortAscendingHelp: String {
+        self.localized(en: "Ascending (lowest or oldest first)", zhHans: "升序（从低到高 / 最早在前）")
+    }
+
+    static var dailyLedgerPageSizeLabel: String {
+        self.localized(en: "Rows per page", zhHans: "每页条数")
+    }
+
+    static func dailyLedgerPageSizeOption(_ count: Int) -> String {
+        self.localized(
+            en: "\(count) / page",
+            zhHans: "每页 \(count) 条")
+    }
+
+    static func dailyLedgerRangeSummary(start: Int, end: Int, total: Int) -> String {
+        self.localized(
+            en: "Showing \(start)–\(end) of \(total) days",
+            zhHans: "第 \(start)–\(end) 条，共 \(total) 天")
+    }
+
+    static var dailyLedgerPreviousPage: String {
+        self.localized(en: "Previous", zhHans: "上一页")
+    }
+
+    static var dailyLedgerNextPage: String {
+        self.localized(en: "Next", zhHans: "下一页")
     }
 
     // MARK: - Provider Display Order

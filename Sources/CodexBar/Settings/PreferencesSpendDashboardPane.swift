@@ -413,6 +413,7 @@ struct SpendDashboardPane: View {
             }
         } else {
             let configuration = self.controller.configuration
+            let lastGroupID = self.controller.model.groups.last?.id
             ForEach(self.controller.model.groups) { group in
                 SpendDashboardCurrencySection(
                     group: group,
@@ -422,11 +423,18 @@ struct SpendDashboardPane: View {
                     supportsCodexDetails: configuration?.supportsCodexDetails == true
                         && (group.currencyCode == "USD" || group.currencyCode == configuration?.detailCurrency),
                     onSelectDay: { self.controller.selectDay($0) },
-                    onClearSelectedDay: { self.controller.selectDay(nil) })
+                    onClearSelectedDay: { self.controller.selectDay(nil) },
+                    tokenActivityPoints: group.id == lastGroupID ? self.controller.model.tokenActivity : [],
+                    tokenActivityCalendar: self.settings.costUsageBucketCalendar,
+                    tokenActivitySelectedDay: self.controller.selectedDay,
+                    onSelectTokenActivityDay: { self.controller.selectDay($0) })
             }
         }
 
-        if self.settings.costUsageEnabled, !self.controller.model.tokenActivity.isEmpty {
+        if self.settings.costUsageEnabled,
+           self.controller.model.groups.isEmpty,
+           !self.controller.model.tokenActivity.isEmpty
+        {
             SpendDashboardPanel {
                 SpendActivityHeatmapView(
                     points: self.controller.model.tokenActivity,
@@ -469,6 +477,12 @@ struct SpendDashboardPane: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .help(OrcaStrings.includeOrcaLocalUsageHelp)
+                Toggle(
+                    OrcaStrings.includeT3AntigravityUsageTitle,
+                    isOn: self.$settings.t3AntigravityLocalHistoryEnabled)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .help(OrcaStrings.includeT3AntigravityUsageHelp)
                 Toggle(L("Include OpenCodex usage logs"), isOn: self.$settings.openCodexUsageLogsEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)
@@ -641,6 +655,10 @@ struct SpendDashboardCurrencySection: View {
     let onSelectDay: ((Date) -> Void)?
     let detailSelection: Binding<SpendDashboardDetailSection>
     let supportsCodexDetails: Bool
+    let tokenActivityPoints: [SpendDashboardModel.TokenActivityPoint]
+    let tokenActivityCalendar: Calendar?
+    let tokenActivitySelectedDay: Date?
+    let onSelectTokenActivityDay: ((Date?) -> Void)?
     @State private var selectedTrendSection: SpendDashboardTrendSection
 
     init(
@@ -650,7 +668,11 @@ struct SpendDashboardCurrencySection: View {
         detailSelection: Binding<SpendDashboardDetailSection> = .constant(.providers),
         supportsCodexDetails: Bool = false,
         onSelectDay: ((Date) -> Void)? = nil,
-        onClearSelectedDay: (() -> Void)? = nil)
+        onClearSelectedDay: (() -> Void)? = nil,
+        tokenActivityPoints: [SpendDashboardModel.TokenActivityPoint] = [],
+        tokenActivityCalendar: Calendar? = nil,
+        tokenActivitySelectedDay: Date? = nil,
+        onSelectTokenActivityDay: ((Date?) -> Void)? = nil)
     {
         self.group = group
         self.detailSelection = detailSelection
@@ -659,6 +681,10 @@ struct SpendDashboardCurrencySection: View {
         self.hidePersonalInfo = hidePersonalInfo
         self.onClearSelectedDay = onClearSelectedDay
         self.onSelectDay = onSelectDay
+        self.tokenActivityPoints = tokenActivityPoints
+        self.tokenActivityCalendar = tokenActivityCalendar
+        self.tokenActivitySelectedDay = tokenActivitySelectedDay
+        self.onSelectTokenActivityDay = onSelectTokenActivityDay
         self._selectedTrendSection = State(
             initialValue: group.selectedDay != nil && !group.hourlyPoints.isEmpty ? .hourly : .daily)
     }
@@ -687,6 +713,15 @@ struct SpendDashboardCurrencySection: View {
                 selection: self.$selectedTrendSection,
                 onSelectDay: self.onSelectDay,
                 onClearSelectedDay: self.onClearSelectedDay)
+            if !self.tokenActivityPoints.isEmpty {
+                SpendDashboardPanel {
+                    SpendActivityHeatmapView(
+                        points: self.tokenActivityPoints,
+                        calendar: self.tokenActivityCalendar ?? self.group.calendar,
+                        selectedDay: self.tokenActivitySelectedDay,
+                        onSelectDay: self.onSelectTokenActivityDay)
+                }
+            }
             SpendDailyLedger(group: self.group)
         }
         .environment(\.timeZone, self.group.timeZone)
@@ -863,9 +898,9 @@ struct SpendPanelExpandButton: View {
 private enum SpendDailyLedgerLayout {
     static let dayWidth: CGFloat = 112
     static let providerMinimumWidth: CGFloat = 96
-    static let trackedTokensWidth: CGFloat = 90
-    static let requestsWidth: CGFloat = 72
-    static let estimatedSpendWidth: CGFloat = 116
+    static let trackedTokensWidth: CGFloat = 104
+    static let requestsWidth: CGFloat = 84
+    static let estimatedSpendWidth: CGFloat = 124
     static let columnSpacing: CGFloat = 12
     static let horizontalPadding: CGFloat = 8
     static let minimumTableWidth: CGFloat =
@@ -889,16 +924,54 @@ func spendDailyLedgerVisibleSummaries(
 
 private struct SpendDailyLedger: View {
     let group: SpendDashboardModel.CurrencyGroup
-    @State private var showsAllRows = false
+    @State private var sortKey: SpendDailyLedgerSortKey = .day
+    @State private var sortOrder: SpendDailyLedgerSortOrder = .descending
+    @State private var currentPage = 1
+    @AppStorage("spendDailyLedgerPageSize") private var storedPageSize = SpendDailyLedgerOrdering.defaultPageSize
 
-    static let collapsedRowCount = 30
+    private var pageSizeBinding: Binding<Int> {
+        Binding(
+            get: { SpendDailyLedgerOrdering.normalizedPageSize(self.storedPageSize) },
+            set: { self.storedPageSize = SpendDailyLedgerOrdering.normalizedPageSize($0) })
+    }
 
     var body: some View {
+        let resolvedPageSize = SpendDailyLedgerOrdering.normalizedPageSize(self.storedPageSize)
+        let page = SpendDailyLedgerOrdering.page(
+            from: self.group.dailySummaries,
+            sortKey: self.sortKey,
+            sortOrder: self.sortOrder,
+            page: self.currentPage,
+            pageSize: resolvedPageSize)
         SpendDashboardPanel {
             VStack(alignment: .leading, spacing: 0) {
-                Text(L("Daily estimated spend"))
-                    .font(.headline)
-                    .padding(.bottom, 10)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .center, spacing: 12) {
+                        Text(L("Daily estimated spend"))
+                            .font(.headline)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 0)
+                        if !self.group.dailySummaries.isEmpty {
+                            SpendDailyLedgerToolbar(
+                                totalCount: self.group.dailySummaries.count,
+                                sortKey: self.$sortKey,
+                                sortOrder: self.$sortOrder,
+                                pageSize: self.pageSizeBinding)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L("Daily estimated spend"))
+                            .font(.headline)
+                        if !self.group.dailySummaries.isEmpty {
+                            SpendDailyLedgerToolbar(
+                                totalCount: self.group.dailySummaries.count,
+                                sortKey: self.$sortKey,
+                                sortOrder: self.$sortOrder,
+                                pageSize: self.pageSizeBinding)
+                        }
+                    }
+                }
+                .padding(.bottom, 10)
 
                 if self.group.dailySummaries.isEmpty {
                     ContentUnavailableView(
@@ -911,12 +984,8 @@ private struct SpendDailyLedger: View {
                             self.header
                             Divider()
                             VStack(spacing: 0) {
-                                let summaries = spendDailyLedgerVisibleSummaries(
-                                    self.group.dailySummaries,
-                                    showsAllRows: self.showsAllRows,
-                                    collapsedRowCount: Self.collapsedRowCount)
-                                ForEach(summaries) { summary in
-                                    if summary.id != summaries.first?.id {
+                                ForEach(page.rows) { summary in
+                                    if summary.id != page.rows.first?.id {
                                         Divider()
                                     }
                                     SpendDailyLedgerRow(
@@ -928,31 +997,66 @@ private struct SpendDailyLedger: View {
                         }
                         .frame(minWidth: SpendDailyLedgerLayout.minimumTableWidth, alignment: .leading)
                     }
-                    SpendPanelExpandButton(
-                        rowCount: self.group.dailySummaries.count,
-                        collapsedRowCount: Self.collapsedRowCount,
-                        showsAllRows: self.$showsAllRows)
+                    SpendDailyLedgerPaginationFooter(page: page, currentPage: self.$currentPage)
                 }
+            }
+        }
+        .onChange(of: self.sortKey) { _, _ in
+            self.currentPage = 1
+        }
+        .onChange(of: self.sortOrder) { _, _ in
+            self.currentPage = 1
+        }
+        .onChange(of: self.storedPageSize) { _, _ in
+            self.currentPage = 1
+        }
+        .onChange(of: self.group.dailySummaries.count) { _, _ in
+            let next = SpendDailyLedgerOrdering.page(
+                from: self.group.dailySummaries,
+                sortKey: self.sortKey,
+                sortOrder: self.sortOrder,
+                page: self.currentPage,
+                pageSize: SpendDailyLedgerOrdering.normalizedPageSize(self.storedPageSize))
+            if self.currentPage != next.page {
+                self.currentPage = next.page
             }
         }
     }
 
     private var header: some View {
         HStack(spacing: SpendDailyLedgerLayout.columnSpacing) {
-            Text(L("Day")).frame(width: SpendDailyLedgerLayout.dayWidth, alignment: .leading)
+            SpendDailyLedgerSortableColumnHeader(
+                title: L("Day"),
+                key: .day,
+                alignment: .leading,
+                activeKey: self.$sortKey,
+                sortOrder: self.$sortOrder)
+                .frame(width: SpendDailyLedgerLayout.dayWidth, alignment: .leading)
             Text(L("Providers")).frame(
                 minWidth: SpendDailyLedgerLayout.providerMinimumWidth,
                 maxWidth: .infinity,
                 alignment: .leading)
-            Text(L("Tracked tokens")).frame(
-                width: SpendDailyLedgerLayout.trackedTokensWidth,
-                alignment: .trailing)
-            Text(L("Requests")).frame(
-                width: SpendDailyLedgerLayout.requestsWidth,
-                alignment: .trailing)
-            Text(L("Estimated spend")).frame(
-                width: SpendDailyLedgerLayout.estimatedSpendWidth,
-                alignment: .trailing)
+            SpendDailyLedgerSortableColumnHeader(
+                title: L("Tracked tokens"),
+                key: .tokens,
+                alignment: .trailing,
+                activeKey: self.$sortKey,
+                sortOrder: self.$sortOrder)
+                .frame(width: SpendDailyLedgerLayout.trackedTokensWidth, alignment: .trailing)
+            SpendDailyLedgerSortableColumnHeader(
+                title: L("Requests"),
+                key: .requests,
+                alignment: .trailing,
+                activeKey: self.$sortKey,
+                sortOrder: self.$sortOrder)
+                .frame(width: SpendDailyLedgerLayout.requestsWidth, alignment: .trailing)
+            SpendDailyLedgerSortableColumnHeader(
+                title: L("Estimated spend"),
+                key: .spend,
+                alignment: .trailing,
+                activeKey: self.$sortKey,
+                sortOrder: self.$sortOrder)
+                .frame(width: SpendDailyLedgerLayout.estimatedSpendWidth, alignment: .trailing)
         }
         .font(.caption)
         .foregroundStyle(.secondary)

@@ -4,12 +4,14 @@ extension CostUsageFetcher {
     static func orcaAntigravityContext(
         _ environment: [String: String],
         _ additionalProfileHomes: [String],
-        _ includeOrcaSessions: Bool) -> AntigravityLocalReader.Context
+        _ includeOrcaSessions: Bool,
+        _ includeT3Sessions: Bool = false) -> AntigravityLocalReader.Context
     {
         AntigravityLocalReader.Context(
             environment: environment,
             additionalProfileHomes: additionalProfileHomes,
-            includeOrcaSessions: includeOrcaSessions)
+            includeOrcaSessions: includeOrcaSessions,
+            includeT3Sessions: includeT3Sessions)
     }
 
     static func orcaAntigravitySessionWindow(

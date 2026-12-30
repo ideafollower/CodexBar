@@ -14,6 +14,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
     var sourcePublicationRevisions: [UInt64] = []
     var bucketTimeZoneIdentifier: String = ""
     var orcaLocalHistoryEnabled: Bool = true
+    var t3AntigravityLocalHistoryEnabled: Bool = true
     var openCodexUsageLogsEnabled: Bool = false
     var hideNativeCodexCostWhenOpenCodexPresent: Bool = false
     var hiddenSourceIDs: [String] = []
@@ -32,6 +33,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
             self.sourceOwnershipFingerprints == other.sourceOwnershipFingerprints &&
             self.bucketTimeZoneIdentifier == other.bucketTimeZoneIdentifier &&
             self.orcaLocalHistoryEnabled == other.orcaLocalHistoryEnabled &&
+            self.t3AntigravityLocalHistoryEnabled == other.t3AntigravityLocalHistoryEnabled &&
             self.openCodexUsageLogsEnabled == other.openCodexUsageLogsEnabled
     }
 
@@ -204,6 +206,7 @@ enum SpendDashboardSource {
                 .map { store.tokenSnapshotPublicationRevision(for: $0) },
             bucketTimeZoneIdentifier: settings.costUsageBucketTimeZoneIdentifier,
             orcaLocalHistoryEnabled: settings.orcaLocalHistoryEnabled,
+            t3AntigravityLocalHistoryEnabled: settings.t3AntigravityLocalHistoryEnabled,
             openCodexUsageLogsEnabled: settings.openCodexUsageLogsEnabled,
             hideNativeCodexCostWhenOpenCodexPresent: settings.hideNativeCodexCostWhenOpenCodexPresent,
             hiddenSourceIDs: settings.spendDashboardHiddenSourceIDs,
@@ -670,6 +673,7 @@ enum SpendDashboardSource {
         }
         parts.append("bucket:\(settings.costUsageBucketTimeZoneIdentifier)")
         parts.append("orca:\(settings.orcaLocalHistoryEnabled)")
+        parts.append("t3:\(settings.t3AntigravityLocalHistoryEnabled)")
         if providers.contains(.codex) {
             parts.append(contentsOf: self.codexHomes(settings: settings, store: store).map { home in
                 [

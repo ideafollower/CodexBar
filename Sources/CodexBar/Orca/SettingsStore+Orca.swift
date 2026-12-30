@@ -13,6 +13,20 @@ extension SettingsStore {
         }
     }
 
+    /// Machine-local T3 Code Antigravity session history under `~/.t3/userdata/providers/antigravity/*` (default on).
+    var t3AntigravityLocalHistoryEnabled: Bool {
+        get { self.defaultsState.t3AntigravityLocalHistoryEnabled }
+        set {
+            let changed = self.defaultsState.t3AntigravityLocalHistoryEnabled != newValue
+            self.setDefault(
+                \.t3AntigravityLocalHistoryEnabled,
+                newValue,
+                key: "t3AntigravityLocalHistoryEnabled")
+            if changed { self.costUsageSettingsRevision &+= 1 }
+            self.noteBackgroundWorkSettingsChanged()
+        }
+    }
+
     var claudeAdditionalConfigHomes: [String] {
         // Provider-specific by design: extra Claude config homes live on the Claude provider config entry.
         get { self.configSnapshot.providerConfig(for: .claude)?.claudeAdditionalConfigHomes ?? [] }

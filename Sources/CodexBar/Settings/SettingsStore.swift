@@ -843,6 +843,8 @@ extension SettingsStore {
             codexLocalSessionCostLedgerEnabled: userDefaults.storedBool("codexLocalSessionCostLedgerEnabled"),
             openCodeLocalHistoryEnabled: userDefaults.storedBool("openCodeLocalHistoryEnabled"),
             orcaLocalHistoryEnabled: userDefaults.initialBool("orcaLocalHistoryEnabled", fallback: true),
+            t3AntigravityLocalHistoryEnabled: userDefaults.initialBool(
+                "t3AntigravityLocalHistoryEnabled", fallback: true),
             costReportingPeriod: costReportingPeriod,
             costUsageBucketTimeZoneIdentifier: costUsageBucketTimeZoneIdentifier,
             openCodexUsageLogsEnabled: userDefaults.storedBool("openCodexUsageLogsEnabled"),

@@ -14,6 +14,8 @@ struct OrcaLocalPathsTests {
     func `test process safety blocks host home directory without synthetic override`() {
         #expect(OrcaLocalPaths.dataDirectory(environment: [:]) == nil)
         #expect(OrcaLocalPaths.antigravitySessionsRoot(environment: [:]) == nil)
+        #expect(OrcaLocalPaths.t3AntigravityProvidersRoot(environment: [:]) == nil)
+        #expect(OrcaLocalPaths.t3AntigravityDatabaseRoots(environment: [:]).isEmpty)
         #expect(OrcaLocalPaths.codexSessionsRoots(environment: [:]).isEmpty)
         #expect(OrcaLocalPaths.claudeProjectsRoots(environment: [:]).isEmpty)
 
@@ -120,5 +122,33 @@ struct OrcaLocalPathsTests {
             validDepth2.standardizedFileURL.path,
             validDepth3.standardizedFileURL.path,
         ]))
+    }
+
+    @Test
+    func `t3 antigravity roots discover hashed slots and reject hidden or symlinked paths`() throws {
+        let home = try self.makeTempDir()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let env = ["HOME": home.path]
+        let t3Root = try #require(OrcaLocalPaths.t3AntigravityProvidersRoot(environment: env))
+        #expect(t3Root.path == home.appendingPathComponent(".t3/userdata/providers/antigravity").path)
+
+        let slotA = t3Root.appendingPathComponent("slot-a/antigravity-acp/conversations", isDirectory: true)
+        let slotB = t3Root.appendingPathComponent("slot-b/conversations", isDirectory: true)
+        let hiddenSlot = t3Root.appendingPathComponent(".hidden/antigravity-acp/conversations", isDirectory: true)
+        let external = home.appendingPathComponent("external-conversations", isDirectory: true)
+        for dir in [slotA, slotB, hiddenSlot, external] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let linkedSlotParent = t3Root.appendingPathComponent("slot-linked/antigravity-acp", isDirectory: true)
+        try FileManager.default.createDirectory(at: linkedSlotParent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: linkedSlotParent.appendingPathComponent("conversations"),
+            withDestinationURL: external)
+
+        let discovered = OrcaLocalPaths.t3AntigravityDatabaseRoots(environment: env)
+        #expect(discovered.map(\.path) == [
+            slotA.standardizedFileURL.path,
+            slotB.standardizedFileURL.path,
+        ])
     }
 }

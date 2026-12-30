@@ -9,7 +9,8 @@ extension UsageStore {
         CostUsageFetcher.antigravityHistoryScope(
             environment: environment,
             additionalProfileHomes: additionalProfileHomes,
-            includeOrcaSessions: self.settings.orcaLocalHistoryEnabled)
+            includeOrcaSessions: self.settings.orcaLocalHistoryEnabled,
+            includeT3Sessions: self.settings.t3AntigravityLocalHistoryEnabled)
     }
 
     func orcaAndExtraLocalSourcesScopeSignature(
@@ -20,7 +21,7 @@ extension UsageStore {
         // ambient Codex, combined Claude, and Claude-fallback Vertex AI snapshots.
         switch provider {
         case .antigravity:
-            return "orca=\(self.settings.orcaLocalHistoryEnabled)"
+            return "orca=\(self.settings.orcaLocalHistoryEnabled)|t3=\(self.settings.t3AntigravityLocalHistoryEnabled)"
         case .claude:
             guard self.claudeTokenCostConfigDirectory == nil else { return nil }
             let extra = self.settings.claudeAdditionalConfigHomes.joined(separator: "\0")
