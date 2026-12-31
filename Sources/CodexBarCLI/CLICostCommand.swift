@@ -811,6 +811,7 @@ extension CodexBarCLI {
             cacheCreationTokens: entry.cacheCreationTokens,
             reasoningTokens: entry.reasoningTokens,
             totalTokens: entry.totalTokens,
+            requestCount: entry.requestCount,
             costUSD: entry.costUSD,
             modelsUsed: entry.modelsUsed,
             modelBreakdowns: entry.modelBreakdowns?.map(self.costModelBreakdownPayload(from:)),
@@ -1090,6 +1091,7 @@ struct CostDailyEntryPayload: Encodable, Sendable {
     let cacheCreationTokens: Int?
     let reasoningTokens: Int?
     let totalTokens: Int?
+    let requestCount: Int?
     let costUSD: Double?
     let modelsUsed: [String]?
     let modelBreakdowns: [CostModelBreakdownPayload]?
@@ -1102,6 +1104,7 @@ struct CostDailyEntryPayload: Encodable, Sendable {
         case cacheCreationTokens
         case reasoningTokens
         case totalTokens
+        case requestCount
         case costUSD = "totalCost"
         case modelsUsed
         case incompleteRequestCount
@@ -1118,6 +1121,7 @@ struct CostDailyEntryPayload: Encodable, Sendable {
         cacheCreationTokens: Int?,
         reasoningTokens: Int? = nil,
         totalTokens: Int?,
+        requestCount: Int? = nil,
         costUSD: Double?,
         modelsUsed: [String]?,
         modelBreakdowns: [CostModelBreakdownPayload]?,
@@ -1131,6 +1135,7 @@ struct CostDailyEntryPayload: Encodable, Sendable {
         self.cacheCreationTokens = cacheCreationTokens
         self.reasoningTokens = reasoningTokens
         self.totalTokens = totalTokens
+        self.requestCount = requestCount
         self.costUSD = costUSD
         self.modelsUsed = modelsUsed
         self.modelBreakdowns = modelBreakdowns

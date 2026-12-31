@@ -15,6 +15,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
     var bucketTimeZoneIdentifier: String = ""
     var orcaLocalHistoryEnabled: Bool = true
     var t3AntigravityLocalHistoryEnabled: Bool = true
+    var remoteCostNodesFingerprint: String = "none"
     var openCodexUsageLogsEnabled: Bool = false
     var hideNativeCodexCostWhenOpenCodexPresent: Bool = false
     var hiddenSourceIDs: [String] = []
@@ -34,6 +35,7 @@ struct SpendDashboardConfiguration: Equatable, Sendable {
             self.bucketTimeZoneIdentifier == other.bucketTimeZoneIdentifier &&
             self.orcaLocalHistoryEnabled == other.orcaLocalHistoryEnabled &&
             self.t3AntigravityLocalHistoryEnabled == other.t3AntigravityLocalHistoryEnabled &&
+            self.remoteCostNodesFingerprint == other.remoteCostNodesFingerprint &&
             self.openCodexUsageLogsEnabled == other.openCodexUsageLogsEnabled
     }
 
@@ -97,6 +99,7 @@ struct SpendDashboardLoadRequest: Sendable {
     let unavailableSourceIDs: Set<String>
     var confirmedEmptySourceIDs: Set<String> = []
     let codexRequests: [CodexSpendScanRequest]
+    var remoteCostNodes: [RemoteCostNodeConfig] = []
     let now: Date
     let force: Bool
     var independentRefreshPending: Bool = false
@@ -207,6 +210,7 @@ enum SpendDashboardSource {
             bucketTimeZoneIdentifier: settings.costUsageBucketTimeZoneIdentifier,
             orcaLocalHistoryEnabled: settings.orcaLocalHistoryEnabled,
             t3AntigravityLocalHistoryEnabled: settings.t3AntigravityLocalHistoryEnabled,
+            remoteCostNodesFingerprint: settings.remoteCostNodesFingerprint,
             openCodexUsageLogsEnabled: settings.openCodexUsageLogsEnabled,
             hideNativeCodexCostWhenOpenCodexPresent: settings.hideNativeCodexCostWhenOpenCodexPresent,
             hiddenSourceIDs: settings.spendDashboardHiddenSourceIDs,
@@ -362,6 +366,7 @@ enum SpendDashboardSource {
             unavailableSourceIDs: unavailableSourceIDs,
             confirmedEmptySourceIDs: confirmedEmptySourceIDs,
             codexRequests: codexRequests,
+            remoteCostNodes: settings.remoteCostNodes,
             now: captureNow,
             force: mode.forcesLoader,
             independentRefreshPending: providers.contains { provider in
@@ -419,8 +424,11 @@ enum SpendDashboardSource {
                 snapshot: snapshot))
         }
         let openCodex = self.mergingOpenCodexInputsWithObservation(inputs, request: request)
+        let cachedRemote = request.configuration.costUsageEnabled
+            ? self.loadCachedRemoteCostInputs(nodes: request.remoteCostNodes)
+            : []
         return SpendDashboardLoadResult(
-            inputs: openCodex.inputs,
+            inputs: openCodex.inputs + cachedRemote,
             failedSourceIDs: request.unavailableSourceIDs,
             openCodexObservation: openCodex.observation)
     }
@@ -539,8 +547,15 @@ enum SpendDashboardSource {
         invalidatedSourceIDs.formUnion(lateInvalidatedSourceIDs)
         inputs.removeAll { lateInvalidatedSourceIDs.contains($0.id) }
         let openCodex = await self.mergingOpenCodexInputsAfterRefreshingPricing(inputs, request: request)
+        let remoteResult = request.configuration.costUsageEnabled
+            ? await self.loadRemoteCostInputs(
+                nodes: request.remoteCostNodes,
+                historyDays: Self.scanDays,
+                force: request.force)
+            : (inputs: [], failedSourceIDs: Set<String>())
+        failedSourceIDs.formUnion(remoteResult.failedSourceIDs)
         return SpendDashboardLoadResult(
-            inputs: openCodex.inputs,
+            inputs: openCodex.inputs + remoteResult.inputs,
             failedSourceIDs: failedSourceIDs,
             invalidatedSourceIDs: invalidatedSourceIDs,
             openCodexObservation: openCodex.observation)
@@ -674,6 +689,7 @@ enum SpendDashboardSource {
         parts.append("bucket:\(settings.costUsageBucketTimeZoneIdentifier)")
         parts.append("orca:\(settings.orcaLocalHistoryEnabled)")
         parts.append("t3:\(settings.t3AntigravityLocalHistoryEnabled)")
+        parts.append("remote:\(settings.remoteCostNodesFingerprint)")
         if providers.contains(.codex) {
             parts.append(contentsOf: self.codexHomes(settings: settings, store: store).map { home in
                 [

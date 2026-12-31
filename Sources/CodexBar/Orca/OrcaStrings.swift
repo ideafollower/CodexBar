@@ -172,4 +172,81 @@ enum OrcaStrings {
     static var providerOrderMoveToTop: String {
         self.localized(en: "Move to top", zhHans: "置顶")
     }
+
+    // MARK: - Remote Cost Nodes
+
+    static var remoteNodesSectionTitle: String {
+        self.localized(en: "Remote host nodes", zhHans: "远程主机节点（Linux / Mac）")
+    }
+
+    static var remoteNodesAddButton: String {
+        self.localized(en: "Add node", zhHans: "添加节点")
+    }
+
+    static var remoteNodesEmptyHint: String {
+        self.localized(
+            en: "Pull local token and cost usage from remote Linux or Mac hosts running `codexbar serve`. " +
+                "Aggregates into Usage & Spend and this Mac's HTTP server.",
+            zhHans: "从运行 `codexbar serve` 的远端 Linux 或 Mac 主机拉取本地 Token 与支出记录，" +
+                "自动汇总到「用量与支出」及本机 HTTP 服务器。")
+    }
+
+    static var remoteNodesTestButton: String {
+        self.localized(en: "Test", zhHans: "测试")
+    }
+
+    static var remoteNodesEditButton: String {
+        self.localized(en: "Edit", zhHans: "编辑")
+    }
+
+    static var remoteNodesDeleteButton: String {
+        self.localized(en: "Delete node", zhHans: "删除节点")
+    }
+
+    static func remoteNodesTestSuccess(providers: Int, version: String?) -> String {
+        let suffix = version.map { " · v\($0)" } ?? ""
+        return self.localized(
+            en: "OK (\(providers) providers\(suffix))",
+            zhHans: "已连通（\(providers) 个来源\(suffix)）")
+    }
+
+    static var remoteNodesTestFailed: String {
+        self.localized(en: "Connection failed", zhHans: "连接失败")
+    }
+
+    static var remoteNodesAddSheetTitle: String {
+        self.localized(en: "Add Remote Host Node", zhHans: "添加远程主机节点")
+    }
+
+    static var remoteNodesEditSheetTitle: String {
+        self.localized(en: "Edit Remote Host Node", zhHans: "编辑远程主机节点")
+    }
+
+    static var remoteNodesNameLabel: String {
+        self.localized(en: "Name", zhHans: "节点名称")
+    }
+
+    static var remoteNodesURLLabel: String {
+        self.localized(en: "Server URL", zhHans: "服务地址")
+    }
+
+    static var remoteNodesTokenLabel: String {
+        self.localized(en: "Bearer Token", zhHans: "服务器令牌")
+    }
+
+    static var remoteNodesEnabledLabel: String {
+        self.localized(en: "Enabled", zhHans: "启用")
+    }
+
+    static var remoteNodesLinuxCommandHint: String {
+        self.localized(en: "Start on remote Linux host:", zhHans: "远端 Linux 主机启动命令示例：")
+    }
+
+    static var remoteNodesCopyCommand: String {
+        self.localized(en: "Copy", zhHans: "复制")
+    }
+
+    static var remoteNodesSaveButton: String {
+        self.localized(en: "Save", zhHans: "保存")
+    }
 }

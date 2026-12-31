@@ -483,6 +483,7 @@ struct SpendDashboardPane: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .help(OrcaStrings.includeT3AntigravityUsageHelp)
+                RemoteCostNodesSettingsSection(settings: self.settings)
                 Toggle(L("Include OpenCodex usage logs"), isOn: self.$settings.openCodexUsageLogsEnabled)
                     .toggleStyle(.switch)
                     .controlSize(.small)

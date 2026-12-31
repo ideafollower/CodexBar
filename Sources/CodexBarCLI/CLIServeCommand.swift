@@ -250,6 +250,7 @@ struct ServeCostCollectionContext: Sendable {
     var snapshotDate = Date()
     var calendar = Calendar.current
     var forceRefresh = false
+    var localOnly = false
 }
 
 actor CLIServeResponseCache {
@@ -775,10 +776,13 @@ extension CodexBarCLI {
                 let calendar = CostUsageBucketTimeZone.calendar(
                     identifier: Self.stringFromAppDefaults("tokenCostUsageBucketTimeZone"))
                 let periodID = period.identity(now: now, calendar: calendar)
+                let localOnly = Self.serveLocalOnlyFlag(request: request)
                 let snapshot = try await runtime.cache.configSnapshot(from: runtime.configStore)
                 let selection = try provider.map(Self.parseServeProvider)
-                let key = Self.serveOperationKey(kind: "cost", provider: selection) + ":" + periodID
-                let fingerprint = snapshot.cacheToken + periodID + Self.orcaLocalSourcesFingerprint()
+                let key = Self.serveOperationKey(kind: "cost", provider: selection)
+                    + ":" + periodID + (localOnly ? ":local" : "")
+                let fingerprint = snapshot.cacheToken + periodID
+                    + Self.orcaLocalSourcesFingerprint(includeRemoteNodes: !localOnly)
                 return await cached(
                     key,
                     fingerprint: fingerprint,
@@ -790,6 +794,7 @@ extension CodexBarCLI {
                     context.snapshotDate = now
                     context.calendar = calendar
                     context.forceRefresh = forceRefresh
+                    context.localOnly = localOnly
                     return await Self.serveCost(
                         selection: selection ?? snapshot.defaultSelection,
                         config: snapshot.config,
@@ -827,12 +832,16 @@ extension CodexBarCLI {
                     let payload = shell.appendingPlugins(plugins.map { $0.row(detail: .shell) })
                     return Self.addingNoStore(Self.serveJSON(payload))
                 }
-                let snapshotFingerprint = snapshot.cacheToken + Self.orcaLocalSourcesFingerprint()
+                let localOnly = Self.serveLocalOnlyFlag(request: request)
+                let snapshotKey = key + (localOnly ? ":local" : "")
+                let snapshotFingerprint = snapshot.cacheToken
+                    + Self.orcaLocalSourcesFingerprint(includeRemoteNodes: !localOnly)
                 return await cached(
-                    key, fingerprint: snapshotFingerprint, staleWhileRevalidate: false, refresh: forceRefresh)
+                    snapshotKey, fingerprint: snapshotFingerprint, staleWhileRevalidate: false, refresh: forceRefresh)
                 {
                     var costContext = runtime.costContext(snapshot, startedAt: startedAt)
                     costContext.forceRefresh = forceRefresh
+                    costContext.localOnly = localOnly
                     return await Self.serveDashboardSnapshot(
                         context: DashboardSnapshotContext(
                             config: snapshot.config,
@@ -1132,14 +1141,21 @@ extension CodexBarCLI {
         let piSessionProcessContexts = await Self.piSessionProcessContextsForCost(
             providers: providers,
             includePiSessions: true)
+        let historyDays = context.period.days(now: context.snapshotDate, calendar: context.calendar)
+        let remoteByProvider: [UsageProvider: [CostUsageTokenSnapshot]] = context.localOnly
+            ? [:]
+            : await Self.collectRemoteCostSnapshotsByProvider(
+                historyDays: historyDays,
+                forceRefresh: context.forceRefresh)
         return await Self.collectConfiguredCostPayloads(
             providers: providers,
             config: config,
             context: context)
         { provider, cursorCookieHeaderOverride in
+            let remoteSnapshots = remoteByProvider[provider] ?? []
             do {
                 let providerConfig = config.providerConfig(for: provider.instanceID)
-                let snapshot = try await fetcher.loadTokenSnapshot(
+                let localSnapshot = try await fetcher.loadTokenSnapshot(
                     provider: provider,
                     antigravityAdditionalProfileHomes: providerConfig?.antigravityAdditionalProfileHomes ?? [],
                     claudeAdditionalConfigHomes: claudeAdditionalConfigHomes,
@@ -1147,8 +1163,7 @@ extension CodexBarCLI {
                     includeT3Sessions: includeT3Sessions,
                     now: context.snapshotDate,
                     forceRefresh: context.forceRefresh,
-                    historyDays: context.period.days(
-                        now: context.snapshotDate, calendar: context.calendar),
+                    historyDays: historyDays,
                     cursorCookieHeaderOverride: cursorCookieHeaderOverride,
                     refreshPricingInBackground: refreshPricingInBackground,
                     includePiSessions: Self.costIncludePiSessions(
@@ -1157,13 +1172,30 @@ extension CodexBarCLI {
                         groupBy: .none,
                         format: .json,
                         includePiSessions: true),
-                    piSessionProcessContexts: piSessionProcessContexts).reporting(context.period)
+                    piSessionProcessContexts: piSessionProcessContexts)
+                let merged = RemoteCostSnapshotMerger.merge(
+                    local: localSnapshot,
+                    remote: remoteSnapshots,
+                    now: context.snapshotDate,
+                    calendar: context.calendar) ?? localSnapshot
                 return Self.makeCostPayload(
                     provider: provider,
-                    snapshot: snapshot,
+                    snapshot: merged.reporting(context.period),
                     error: nil,
                     calendar: context.calendar)
             } catch {
+                if let mergedRemote = RemoteCostSnapshotMerger.merge(
+                    local: nil,
+                    remote: remoteSnapshots,
+                    now: context.snapshotDate,
+                    calendar: context.calendar)
+                {
+                    return Self.makeCostPayload(
+                        provider: provider,
+                        snapshot: mergedRemote.reporting(context.period),
+                        error: nil,
+                        calendar: context.calendar)
+                }
                 return Self.makeCostPayload(provider: provider, snapshot: nil, error: error)
             }
         }
@@ -1230,12 +1262,11 @@ extension CodexBarCLI {
                 groupBy: .none,
                 format: .json,
                 includePiSessions: true)
-            let includeOrcaSessions = Self.orcaLocalHistoryEnabledFromDefaults()
-            let includeT3Sessions = Self.t3AntigravityLocalHistoryEnabledFromDefaults()
             let mode = includesPi ? "inclusive" : "native"
             let operationFingerprint = context.configFingerprint
                 + context.period.identity(now: context.snapshotDate, calendar: context.calendar)
-                + "|piAccounting=\(provider.rawValue):\(mode)|orca=\(includeOrcaSessions)|t3=\(includeT3Sessions)"
+                + "|piAccounting=\(provider.rawValue):\(mode)"
+                + Self.orcaLocalSourcesFingerprint(includeRemoteNodes: !context.localOnly)
             let item = await context.providerOperations.value(
                 for: provider.rawValue,
                 fingerprint: operationFingerprint,

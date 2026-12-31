@@ -45,6 +45,7 @@ struct SettingsDefaultsState {
     var openCodeLocalHistoryEnabled: Bool
     var orcaLocalHistoryEnabled: Bool
     var t3AntigravityLocalHistoryEnabled: Bool
+    var remoteCostNodes: [RemoteCostNodeConfig]
     var costReportingPeriod: CostReportingPeriod
     var costUsageBucketTimeZoneIdentifier: String
     var openCodexUsageLogsEnabled: Bool

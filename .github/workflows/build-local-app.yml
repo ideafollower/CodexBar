@@ -23,6 +23,10 @@ on:
         description: Publish or update a permanent GitHub Release on this fork
         type: boolean
         default: true
+      build_linux_cli:
+        description: Build and publish static Linux x86_64 CLI binary (musl)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -147,6 +151,183 @@ jobs:
           fi
           gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
 
+  build-linux-cli:
+    name: Build Linux CLI (x86_64 musl)
+    if: ${{ github.event_name == 'push' || inputs.build_linux_cli }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SWIFT_VERSION: 6.4.4
+      SWIFTLY_VERSION: 1.2.0
+      SWIFTLY_SIGNING_FINGERPRINT: E813C892820A6FA13755B268F167DF1ACF9CE069
+      SWIFT_STATIC_LINUX_SDK: swift-6.4.4-RELEASE_static-linux-0.1.0
+      SWIFT_STATIC_LINUX_SDK_TRIPLE: x86_64-swift-linux-musl
+      SWIFT_STATIC_LINUX_SDK_ARCH: x86_64
+      SWIFT_STATIC_LINUX_SDK_URL: https://download.swift.org/swift-6.4.4-release/static-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_static-linux-0.1.0.artifactbundle.tar.gz
+      SWIFT_STATIC_LINUX_SDK_CHECKSUM: 3360d7f1266fa76c74dd5ab91faab000486d536b3fcebea7166e36580c398e2c
+      SQLITE_AMALGAMATION_VERSION: "3550000"
+      SQLITE_AMALGAMATION_SHA3_256: d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Swift ${{ env.SWIFT_VERSION }} via swiftly
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v gpg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ca-certificates gpg
+          fi
+          SWIFTLY_ARCH="$(uname -m)"
+          SWIFTLY_ARCHIVE="$RUNNER_TEMP/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz"
+          SWIFTLY_SIGNATURE="${SWIFTLY_ARCHIVE}.sig"
+          SWIFTLY_HOME_DIR="$HOME/.local/share/swiftly"
+          SWIFTLY_BIN_DIR="$HOME/.local/bin"
+          SWIFT_GNUPGHOME="$(mktemp -d)"
+          SWIFT_KEYS="$RUNNER_TEMP/swift-signing-keys.asc"
+          POST_INSTALL_SCRIPT="$(mktemp)"
+          mkdir -p "$SWIFTLY_BIN_DIR"
+          chmod 700 "$SWIFT_GNUPGHOME"
+          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz" -o "$SWIFTLY_ARCHIVE"
+          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz.sig" -o "$SWIFTLY_SIGNATURE"
+          curl -fsSL --compressed "https://www.swift.org/keys/all-keys.asc" -o "$SWIFT_KEYS"
+          GNUPGHOME="$SWIFT_GNUPGHOME" gpg --batch --import "$SWIFT_KEYS"
+          SIGNATURE_STATUS="$(GNUPGHOME="$SWIFT_GNUPGHOME" gpg --batch --status-fd=1 \
+            --verify "$SWIFTLY_SIGNATURE" "$SWIFTLY_ARCHIVE" 2>&1)"
+          grep -Fq "[GNUPG:] VALIDSIG ${SWIFTLY_SIGNING_FINGERPRINT} " <<< "$SIGNATURE_STATUS"
+          tar -xzf "$SWIFTLY_ARCHIVE" -C /tmp
+          /tmp/swiftly init --assume-yes --skip-install
+          . "$SWIFTLY_HOME_DIR/env.sh"
+          echo "$SWIFTLY_BIN_DIR" >> "$GITHUB_PATH"
+          echo "SWIFTLY_HOME_DIR=$SWIFTLY_HOME_DIR" >> "$GITHUB_ENV"
+          echo "SWIFTLY_BIN_DIR=$SWIFTLY_BIN_DIR" >> "$GITHUB_ENV"
+          swiftly install "$SWIFT_VERSION" --use --assume-yes --verify --post-install-file "$POST_INSTALL_SCRIPT"
+          if [[ -s "$POST_INSTALL_SCRIPT" ]]; then
+            sudo apt-get update
+            sudo bash "$POST_INSTALL_SCRIPT"
+          fi
+          hash -r
+          swift --version
+
+      - name: Install Swift Static Linux SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./Scripts/install_swift_static_sdk.sh
+          swift sdk list | grep -Fx "$SWIFT_STATIC_LINUX_SDK"
+          sdk_root="$(
+            find "$HOME" -type d -path "*/${SWIFT_STATIC_LINUX_SDK}.artifactbundle/${SWIFT_STATIC_LINUX_SDK}/swift-linux-musl" | head -n1
+          )"
+          python3 - "$sdk_root/swift-sdk.json" "$SWIFT_STATIC_LINUX_SDK_TRIPLE" <<'PY'
+          import json
+          import sys
+          sdk_json_path, target_triple = sys.argv[1], sys.argv[2]
+          with open(sdk_json_path, encoding="utf-8") as handle:
+              sdk_json = json.load(handle)
+          target_triples = sdk_json.get("targetTriples", {})
+          sdk_json["targetTriples"] = {target_triple: target_triples[target_triple]}
+          with open(sdk_json_path, "w", encoding="utf-8") as handle:
+              json.dump(sdk_json, handle, indent=2)
+              handle.write("\n")
+          PY
+          for sdk_arch in "$sdk_root"/musl-1.2.5.sdk/*; do
+            if [[ "$(basename "$sdk_arch")" != "$SWIFT_STATIC_LINUX_SDK_ARCH" ]]; then
+              rm -rf "$sdk_arch"
+            fi
+          done
+
+      - name: Build static SQLite for musl SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing_packages=()
+          for tool in clang openssl unzip; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              missing_packages+=("$tool")
+            fi
+          done
+          if [[ "${#missing_packages[@]}" -gt 0 ]]; then
+            sudo apt-get update
+            sudo apt-get install -y "${missing_packages[@]}"
+          fi
+          sqlite_zip="$RUNNER_TEMP/sqlite-amalgamation-${SQLITE_AMALGAMATION_VERSION}.zip"
+          sqlite_src="$RUNNER_TEMP/sqlite-src"
+          sqlite_out="$RUNNER_TEMP/sqlite-${SWIFT_STATIC_LINUX_SDK_TRIPLE}"
+          curl -fsSL "https://www.sqlite.org/2026/sqlite-amalgamation-${SQLITE_AMALGAMATION_VERSION}.zip" -o "$sqlite_zip"
+          actual_sha3="$(openssl dgst -sha3-256 "$sqlite_zip" | awk '{print $NF}')"
+          if [[ "$actual_sha3" != "$SQLITE_AMALGAMATION_SHA3_256" ]]; then
+            echo "SQLite amalgamation checksum mismatch: $actual_sha3" >&2
+            exit 1
+          fi
+          rm -rf "$sqlite_src" "$sqlite_out"
+          mkdir -p "$sqlite_src" "$sqlite_out/build" "$sqlite_out/lib"
+          unzip -q "$sqlite_zip" -d "$sqlite_src"
+          sdk_bundle="$(find "$HOME" -type d -name "${SWIFT_STATIC_LINUX_SDK}.artifactbundle" | head -n1)"
+          sysroot="$sdk_bundle/$SWIFT_STATIC_LINUX_SDK/swift-linux-musl/musl-1.2.5.sdk/$SWIFT_STATIC_LINUX_SDK_ARCH"
+          sqlite_amalgamation="$sqlite_src/sqlite-amalgamation-${SQLITE_AMALGAMATION_VERSION}"
+          mkdir -p "$sysroot/usr/include"
+          install -m 0644 "$sqlite_amalgamation/sqlite3.h" "$sysroot/usr/include/sqlite3.h"
+          clang \
+            -target "$SWIFT_STATIC_LINUX_SDK_TRIPLE" \
+            --sysroot="$sysroot" \
+            -O2 \
+            -DSQLITE_OMIT_LOAD_EXTENSION=1 \
+            -c "$sqlite_amalgamation/sqlite3.c" \
+            -o "$sqlite_out/build/sqlite3.o"
+          llvm-ar crs "$sqlite_out/lib/libsqlite3.a" "$sqlite_out/build/sqlite3.o"
+          echo "CODEXBAR_SQLITE3_LIB_DIR=$sqlite_out/lib" >> "$GITHUB_ENV"
+
+      - name: Build and package static CodexBarCLI (Linux x86_64 musl)
+        shell: bash
+        run: |
+          set -euo pipefail
+          source version.env
+          swift build -c release --product CodexBarCLI \
+            --swift-sdk "$SWIFT_STATIC_LINUX_SDK" \
+            --triple "$SWIFT_STATIC_LINUX_SDK_TRIPLE"
+          BIN_DIR="$(swift build -c release --product CodexBarCLI \
+            --swift-sdk "$SWIFT_STATIC_LINUX_SDK" \
+            --triple "$SWIFT_STATIC_LINUX_SDK_TRIPLE" \
+            --show-bin-path)"
+          BIN="$BIN_DIR/CodexBarCLI"
+          file "$BIN"
+          "$BIN" --version
+          mkdir -p dist stage
+          cp "$BIN" stage/codexbar
+          chmod +x stage/codexbar
+          ARCHIVE="dist/CodexBarCLI-linux-x86_64-${MARKETING_VERSION}-orca.tar.gz"
+          tar -czf "$ARCHIVE" -C stage codexbar
+          sha256sum "$ARCHIVE" > "${ARCHIVE}.sha256"
+          ls -lh dist/
+
+      - name: Upload Linux CLI archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CodexBarCLI-linux-x86_64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Linux CLI to GitHub Release
+        if: ${{ github.repository != 'steipete/CodexBar' && (github.event_name == 'push' || inputs.publish_release) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source version.env
+          TAG="v${MARKETING_VERSION}-orca"
+          TITLE="CodexBar ${MARKETING_VERSION} (Orca)"
+          if ! gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "${TITLE}" \
+              --notes "CodexBar ${MARKETING_VERSION} (Orca) builds." || true
+          fi
+          gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+
   focused-tests:
     name: Focused Tests (${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26' }})
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_focused_tests }}
@@ -204,4 +385,4 @@ jobs:
           set -euo pipefail
           ./Scripts/regenerate-codex-parser-hash.sh --check
           node Scripts/check-app-locales.mjs
-          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|OrcaTokenActivityAndOrderTests|OrcaServeDashboardTests|DashboardSnapshotBuilderTests|CLIServeRouterTests|SpendActivityHeatmapTests|SpendDashboardDailyLedgerTests|ProviderBrowsingTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"
+          ./Scripts/test_fast.sh --filter "OrcaLocalPathsTests|AntigravityOrcaSessionsTests|AntigravityOrcaExtendedTests|CodexOrcaSessionsTests|ClaudeOrcaSessionsTests|OrcaTokenActivityAndOrderTests|OrcaServeDashboardTests|RemoteCostNodesTests|DashboardSnapshotBuilderTests|CLIServeRouterTests|SpendActivityHeatmapTests|SpendDashboardDailyLedgerTests|ProviderBrowsingTests|SpendSessionPerformanceTests|ProviderArchitectureGatekeeperTests"

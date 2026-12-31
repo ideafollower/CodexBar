@@ -14,10 +14,38 @@ extension CodexBarCLI {
         Self.boolFromAppDefaults("t3AntigravityLocalHistoryEnabled") ?? true
     }
 
-    static func orcaLocalSourcesFingerprint() -> String {
+    static func orcaLocalSourcesFingerprint(includeRemoteNodes: Bool = true) -> String {
         let includeOrca = Self.orcaLocalHistoryEnabledFromDefaults()
         let includeT3 = Self.t3AntigravityLocalHistoryEnabledFromDefaults()
-        return "|orca=\(includeOrca)|t3=\(includeT3)"
+        let remotePart = includeRemoteNodes ? "|remote=\(RemoteCostNodeStore.fingerprint())" : "|remote=off"
+        return "|orca=\(includeOrca)|t3=\(includeT3)\(remotePart)"
+    }
+
+    static func serveLocalOnlyFlag(request: CLILocalHTTPRequest) -> Bool {
+        let raw = request.queryItems["localOnly"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        return raw == "1" || raw == "true" || raw == "yes"
+    }
+
+    static func collectRemoteCostSnapshotsByProvider(
+        historyDays: Int,
+        forceRefresh: Bool) async -> [UsageProvider: [CostUsageTokenSnapshot]]
+    {
+        let nodes = RemoteCostNodeStore.load()
+        guard !nodes.isEmpty else { return [:] }
+        let results = await RemoteCostNodeFetcher.fetchAll(
+            nodes: nodes,
+            historyDays: historyDays,
+            forceRefresh: forceRefresh,
+            useCacheFallback: true)
+        var byProvider: [UsageProvider: [CostUsageTokenSnapshot]] = [:]
+        for result in results {
+            for item in result.snapshots {
+                byProvider[item.provider, default: []].append(item.snapshot)
+            }
+        }
+        return byProvider
     }
 
     static func serveCostPeriod(daysParam: String?) throws -> CostReportingPeriod {

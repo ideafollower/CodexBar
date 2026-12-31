@@ -10,6 +10,7 @@ This fork adds automatic machine-local Orca session history tracking for **Antig
 
 - **Usage & Spend → Include Orca local usage** (`orcaLocalHistoryEnabled` user default, **on by default**, read by both the macOS app and `codexbar cost` / `codexbar serve`).
 - **Usage & Spend → Include T3 Antigravity local usage** (`t3AntigravityLocalHistoryEnabled` user default, **on by default**, read by both the macOS app and `codexbar cost` / `codexbar serve`) — automatically discovers non-symlink Antigravity conversation stores under `~/.t3/userdata/providers/antigravity/*`.
+- **Usage & Spend → Remote host nodes** (`~/.codexbar/remote-cost-nodes.json`, mode `0600`) — pull local token and cost usage from remote Linux/Mac hosts running `codexbar serve --host 0.0.0.0 --port 8080 --token <token>` (`GET /cost?days=...&localOnly=1`) and merge into both the macOS Spend Dashboard and this Mac's own `codexbar serve` (`/cost` and `/dashboard/v1/snapshot`).
 - Does not change sign-in, live quotas, or explicit single-account/scoped home overrides.
 
 ## Data Sources
