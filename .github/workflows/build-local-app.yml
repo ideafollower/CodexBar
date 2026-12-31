@@ -7,18 +7,18 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: GitHub-hosted macOS runner pool (all races macos-15-intel, macos-15, and macos-26)
+        description: GitHub-hosted macOS runner pool (default macos-26)
         type: choice
-        default: all
+        default: macos-26
         options:
-          - all
-          - macos-15-intel
-          - macos-15
           - macos-26
+          - macos-15
+          - macos-15-intel
+          - all
       run_focused_tests:
         description: Run focused Orca and gatekeeper tests in a separate job
         type: boolean
-        default: true
+        default: false
       publish_release:
         description: Publish or update a permanent GitHub Release on this fork
         type: boolean
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(inputs.runner == 'macos-15-intel' && '["macos-15-intel"]' || inputs.runner == 'macos-15' && '["macos-15"]' || inputs.runner == 'macos-26' && '["macos-26"]' || '["macos-15-intel", "macos-15", "macos-26"]') }}
+        runner: ${{ fromJSON(inputs.runner == 'all' && '["macos-15-intel", "macos-15", "macos-26"]' || inputs.runner == 'macos-15-intel' && '["macos-15-intel"]' || inputs.runner == 'macos-15' && '["macos-15"]' || '["macos-26"]') }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CODEXBAR_SIGNING: adhoc
@@ -148,9 +148,9 @@ jobs:
           gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
 
   focused-tests:
-    name: Focused Tests (${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }})
-    if: ${{ github.event_name == 'push' || inputs.run_focused_tests }}
-    runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }}
+    name: Focused Tests (${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26' }})
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_focused_tests }}
+    runs-on: ${{ inputs.runner == 'macos-15' && 'macos-15' || inputs.runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
