@@ -14,6 +14,24 @@ extension CodexBarCLI {
         Self.boolFromAppDefaults("t3AntigravityLocalHistoryEnabled") ?? true
     }
 
+    static func orcaLocalSourcesFingerprint() -> String {
+        let includeOrca = Self.orcaLocalHistoryEnabledFromDefaults()
+        let includeT3 = Self.t3AntigravityLocalHistoryEnabledFromDefaults()
+        return "|orca=\(includeOrca)|t3=\(includeT3)"
+    }
+
+    static func serveCostPeriod(daysParam: String?) throws -> CostReportingPeriod {
+        guard let rawDays = daysParam?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawDays.isEmpty
+        else {
+            return Self.costReportingPeriodFromDefaults()
+        }
+        guard let days = Int(rawDays), (1...3650).contains(days) else {
+            throw CLIArgumentError("Invalid days '\(rawDays)'.")
+        }
+        return .rolling(days: days)
+    }
+
     static func orcaClaudeAdditionalConfigHomes(from config: CodexBarConfig) -> [String] {
         // Provider-specific by design: extra Claude config homes are stored on the Claude provider config.
         config.providerConfig(for: UsageProvider.claude.instanceID)?.claudeAdditionalConfigHomes ?? []

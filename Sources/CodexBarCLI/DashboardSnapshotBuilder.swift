@@ -566,11 +566,19 @@ enum DashboardSnapshotBuilder {
     private static func makeReportedCost(_ snapshot: CostUsageTokenSnapshot?) -> DashboardCostPayload? {
         guard let snapshot, snapshot.currencyCode == "USD", snapshot.historyDays == 30 else { return nil }
         let incompleteCount = CostUsageIncompleteRequests.sum(snapshot.daily.map(\.incompleteRequestCount))
-        guard snapshot.last30DaysCostUSD != nil || incompleteCount > 0 else { return nil }
+        let daily = snapshot.daily
+            .sorted { $0.date < $1.date }
+            .map { DashboardCostDailyEntryPayload(date: $0.date, totalTokens: $0.totalTokens, totalCost: $0.costUSD) }
+        guard snapshot.last30DaysCostUSD != nil || snapshot.last30DaysTokens != nil ||
+            !daily.isEmpty || incompleteCount > 0
+        else { return nil }
         // Provider history can use completed UTC days; a matching date key does not establish local Today.
         return DashboardCostPayload(
             todayUSD: nil,
             last30DaysUSD: snapshot.last30DaysCostUSD,
+            todayTokens: nil,
+            last30DaysTokens: snapshot.last30DaysTokens,
+            daily: daily,
             todayIncompleteRequestCount: nil,
             last30DaysIncompleteRequestCount: incompleteCount > 0 ? incompleteCount : nil)
     }
@@ -579,37 +587,66 @@ enum DashboardSnapshotBuilder {
         guard let cost else { return nil }
         let today = self.todayCostEntry(cost, referenceDate: referenceDate)
         let todayUSD = today?.costUSD
+        let todayTokens = today?.totalTokens
         let history = self.thirtyDayCost(cost, referenceDate: referenceDate)
         guard todayUSD != nil || history.amount != nil ||
+            todayTokens != nil || history.tokens != nil || !history.daily.isEmpty ||
             (today?.incompleteRequestCount ?? 0) > 0 || (history.incompleteCount ?? 0) > 0
         else { return nil }
         return DashboardCostPayload(
             todayUSD: todayUSD,
             last30DaysUSD: history.amount,
+            todayTokens: todayTokens,
+            last30DaysTokens: history.tokens,
+            daily: history.daily,
             todayIncompleteRequestCount: today?.incompleteRequestCount,
             last30DaysIncompleteRequestCount: history.incompleteCount)
     }
 
     private static func thirtyDayCost(
         _ cost: CostPayload,
-        referenceDate: Date) -> (amount: Double?, incompleteCount: Int?)
+        referenceDate: Date) -> (
+        amount: Double?,
+        tokens: Int?,
+        daily: [DashboardCostDailyEntryPayload],
+        incompleteCount: Int?)
     {
         // Imported cost payloads may cover more than the dashboard's fixed 30-day metric.
-        // Narrow the monetary subtotal and exclusions together so they describe the same window.
-        guard (cost.historyDays ?? 30) > 30 else { return (cost.last30DaysCostUSD, cost.incompleteRequestCount) }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
-        let end = calendar.startOfDay(for: referenceDate)
-        guard let start = calendar.date(byAdding: .day, value: -29, to: end) else { return (nil, nil) }
-        let startKey = self.costDayKey(start, calendar: calendar)
-        let endKey = self.costDayKey(end, calendar: calendar)
-        let entries = cost.daily.filter {
-            let key = String($0.date.prefix(10))
-            return key >= startKey && key <= endKey
+        // Narrow the monetary subtotal, tokens, daily rows, and exclusions together so they describe the same window.
+        let entries: [CostDailyEntryPayload]
+        let amount: Double?
+        let tokens: Int?
+        let incompleteCount: Int?
+        if (cost.historyDays ?? 30) > 30 {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .current
+            let end = calendar.startOfDay(for: referenceDate)
+            guard let start = calendar.date(byAdding: .day, value: -29, to: end) else {
+                return (nil, nil, [], nil)
+            }
+            let startKey = self.costDayKey(start, calendar: calendar)
+            let endKey = self.costDayKey(end, calendar: calendar)
+            entries = cost.daily.filter {
+                let key = String($0.date.prefix(10))
+                return key >= startKey && key <= endKey
+            }
+            let amounts = entries.compactMap(\.costUSD)
+            let tokenValues = entries.compactMap(\.totalTokens)
+            let count = CostUsageIncompleteRequests.sum(entries.compactMap(\.incompleteRequestCount))
+            amount = amounts.isEmpty ? nil : amounts.reduce(0, +)
+            tokens = tokenValues.isEmpty ? nil : tokenValues.reduce(0, +)
+            incompleteCount = count > 0 ? count : nil
+        } else {
+            entries = cost.daily
+            amount = cost.last30DaysCostUSD
+            let tokenValues = entries.compactMap(\.totalTokens)
+            tokens = cost.last30DaysTokens ?? (tokenValues.isEmpty ? nil : tokenValues.reduce(0, +))
+            incompleteCount = cost.incompleteRequestCount
         }
-        let amounts = entries.compactMap(\.costUSD)
-        let count = CostUsageIncompleteRequests.sum(entries.compactMap(\.incompleteRequestCount))
-        return (amounts.isEmpty ? nil : amounts.reduce(0, +), count > 0 ? count : nil)
+        let daily = entries
+            .sorted { $0.date < $1.date }
+            .map { DashboardCostDailyEntryPayload(date: $0.date, totalTokens: $0.totalTokens, totalCost: $0.costUSD) }
+        return (amount, tokens, daily, incompleteCount)
     }
 
     private static func costDayKey(_ date: Date, calendar: Calendar) -> String {

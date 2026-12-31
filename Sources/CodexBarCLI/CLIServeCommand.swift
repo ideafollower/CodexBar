@@ -57,7 +57,7 @@ enum CLIServeRoute: Equatable {
     case health
     case accounts(id: String?)
     case usage(provider: String?, allAccounts: Bool = false)
-    case cost(provider: String?)
+    case cost(provider: String?, days: String? = nil)
     case dashboardSnapshot(provider: String?, detail: String?)
 }
 
@@ -96,7 +96,10 @@ enum CLIServeRouter {
                 allAccounts: ["true", "1", "yes"].contains(
                     queryItems["allAccounts"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""))
         case "/cost":
-            return .cost(provider: normalizedProvider)
+            let days = queryItems["days"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return .cost(
+                provider: normalizedProvider,
+                days: days?.isEmpty == false ? days : nil)
         case "/dashboard/v1/snapshot":
             let detail = queryItems["detail"]?.trimmingCharacters(in: .whitespacesAndNewlines)
             return .dashboardSnapshot(
@@ -246,6 +249,7 @@ struct ServeCostCollectionContext: Sendable {
     var period: CostReportingPeriod = .rolling(days: 30)
     var snapshotDate = Date()
     var calendar = Calendar.current
+    var forceRefresh = false
 }
 
 actor CLIServeResponseCache {
@@ -762,23 +766,30 @@ extension CodexBarCLI {
                             allAccounts: allAccounts,
                             includeCodex: true))
                 }
-            case let .cost(provider):
+            case let .cost(provider, rawDays):
                 guard !runtime.dataRoutesRequireAuth || runtime.dashboardAuth.authorize(request) else {
                     return Self.serveUnauthorizedResponse()
                 }
                 let now = Date()
-                let period = Self.costReportingPeriodFromDefaults()
+                let period = try Self.serveCostPeriod(daysParam: rawDays)
                 let calendar = CostUsageBucketTimeZone.calendar(
                     identifier: Self.stringFromAppDefaults("tokenCostUsageBucketTimeZone"))
                 let periodID = period.identity(now: now, calendar: calendar)
                 let snapshot = try await runtime.cache.configSnapshot(from: runtime.configStore)
                 let selection = try provider.map(Self.parseServeProvider)
-                let key = Self.serveOperationKey(kind: "cost", provider: selection)
-                return await cached(key, fingerprint: snapshot.cacheToken + periodID, refresh: false) {
+                let key = Self.serveOperationKey(kind: "cost", provider: selection) + ":" + periodID
+                let fingerprint = snapshot.cacheToken + periodID + Self.orcaLocalSourcesFingerprint()
+                return await cached(
+                    key,
+                    fingerprint: fingerprint,
+                    staleWhileRevalidate: !forceRefresh,
+                    refresh: forceRefresh)
+                {
                     var context = runtime.costContext(snapshot, startedAt: startedAt)
                     context.period = period
                     context.snapshotDate = now
                     context.calendar = calendar
+                    context.forceRefresh = forceRefresh
                     return await Self.serveCost(
                         selection: selection ?? snapshot.defaultSelection,
                         config: snapshot.config,
@@ -816,10 +827,13 @@ extension CodexBarCLI {
                     let payload = shell.appendingPlugins(plugins.map { $0.row(detail: .shell) })
                     return Self.addingNoStore(Self.serveJSON(payload))
                 }
+                let snapshotFingerprint = snapshot.cacheToken + Self.orcaLocalSourcesFingerprint()
                 return await cached(
-                    key, fingerprint: snapshot.cacheToken, staleWhileRevalidate: false, refresh: forceRefresh)
+                    key, fingerprint: snapshotFingerprint, staleWhileRevalidate: false, refresh: forceRefresh)
                 {
-                    await Self.serveDashboardSnapshot(
+                    var costContext = runtime.costContext(snapshot, startedAt: startedAt)
+                    costContext.forceRefresh = forceRefresh
+                    return await Self.serveDashboardSnapshot(
                         context: DashboardSnapshotContext(
                             config: snapshot.config,
                             usage: runtime.usageContext(
@@ -828,7 +842,7 @@ extension CodexBarCLI {
                                 forceRefresh: forceRefresh,
                                 allAccounts: allAccounts,
                                 includeCodex: allAccounts),
-                            costCollection: runtime.costContext(snapshot, startedAt: startedAt),
+                            costCollection: costContext,
                             costRefreshesPricingInBackground: Self.serveCostRefreshesPricingInBackground,
                             codexBarVersion: runtime.healthVersion),
                         identityMode: identity,
@@ -1132,7 +1146,7 @@ extension CodexBarCLI {
                     includeOrcaSessions: includeOrcaSessions,
                     includeT3Sessions: includeT3Sessions,
                     now: context.snapshotDate,
-                    forceRefresh: false,
+                    forceRefresh: context.forceRefresh,
                     historyDays: context.period.days(
                         now: context.snapshotDate, calendar: context.calendar),
                     cursorCookieHeaderOverride: cursorCookieHeaderOverride,

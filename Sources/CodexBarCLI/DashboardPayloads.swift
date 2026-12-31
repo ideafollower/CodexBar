@@ -294,9 +294,31 @@ struct DashboardCreditsPayload: Encodable {
     let unit: String
 }
 
+struct DashboardCostDailyEntryPayload: Encodable, Equatable {
+    let date: String
+    let totalTokens: Int?
+    let totalCost: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case date
+        case totalTokens
+        case totalCost
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.date, forKey: .date)
+        try container.encodeIfPresent(self.totalTokens, forKey: .totalTokens)
+        try container.encodeIfPresent(self.totalCost, forKey: .totalCost)
+    }
+}
+
 struct DashboardCostPayload: Encodable {
     let todayUSD: Double?
     let last30DaysUSD: Double?
+    let todayTokens: Int?
+    let last30DaysTokens: Int?
+    let daily: [DashboardCostDailyEntryPayload]?
 
     let todayIncompleteRequestCount: Int?
     let last30DaysIncompleteRequestCount: Int?
@@ -304,11 +326,17 @@ struct DashboardCostPayload: Encodable {
     init(
         todayUSD: Double?,
         last30DaysUSD: Double?,
+        todayTokens: Int? = nil,
+        last30DaysTokens: Int? = nil,
+        daily: [DashboardCostDailyEntryPayload]? = nil,
         todayIncompleteRequestCount: Int? = nil,
         last30DaysIncompleteRequestCount: Int? = nil)
     {
         self.todayUSD = todayUSD
         self.last30DaysUSD = last30DaysUSD
+        self.todayTokens = todayTokens
+        self.last30DaysTokens = last30DaysTokens
+        self.daily = daily?.isEmpty == false ? daily : nil
         self.todayIncompleteRequestCount = todayIncompleteRequestCount.flatMap { $0 > 0 ? $0 : nil }
         self.last30DaysIncompleteRequestCount = last30DaysIncompleteRequestCount.flatMap { $0 > 0 ? $0 : nil }
     }
@@ -318,6 +346,9 @@ struct DashboardCostPayload: Encodable {
         case last30DaysIncompleteRequestCount
         case todayUSD
         case last30DaysUSD
+        case todayTokens
+        case last30DaysTokens
+        case daily
     }
 
     func encode(to encoder: Encoder) throws {
@@ -326,6 +357,9 @@ struct DashboardCostPayload: Encodable {
         try container.encodeIfPresent(self.last30DaysIncompleteRequestCount, forKey: .last30DaysIncompleteRequestCount)
         try container.encode(self.todayUSD, forKey: .todayUSD)
         try container.encode(self.last30DaysUSD, forKey: .last30DaysUSD)
+        try container.encodeIfPresent(self.todayTokens, forKey: .todayTokens)
+        try container.encodeIfPresent(self.last30DaysTokens, forKey: .last30DaysTokens)
+        try container.encodeIfPresent(self.daily, forKey: .daily)
     }
 }
 
