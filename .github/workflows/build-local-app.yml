@@ -181,7 +181,7 @@ jobs:
             sudo apt-get install -y ca-certificates gpg
           fi
           SWIFTLY_ARCH="$(uname -m)"
-          SWIFTLY_ARCHIVE="$RUNNER_TEMP/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz"
+          SWIFTLY_ARCHIVE="$RUNNER_TEMP/swiftly-${SWIFTLY_VERSION}-${SWIFTLY_ARCH}.tar.gz"
           SWIFTLY_SIGNATURE="${SWIFTLY_ARCHIVE}.sig"
           SWIFTLY_HOME_DIR="$HOME/.local/share/swiftly"
           SWIFTLY_BIN_DIR="$HOME/.local/bin"
@@ -190,8 +190,8 @@ jobs:
           POST_INSTALL_SCRIPT="$(mktemp)"
           mkdir -p "$SWIFTLY_BIN_DIR"
           chmod 700 "$SWIFT_GNUPGHOME"
-          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz" -o "$SWIFTLY_ARCHIVE"
-          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFT_VERSION}-${SWIFTLY_ARCH}.tar.gz.sig" -o "$SWIFTLY_SIGNATURE"
+          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFTLY_VERSION}-${SWIFTLY_ARCH}.tar.gz" -o "$SWIFTLY_ARCHIVE"
+          curl -fsSL "https://download.swift.org/swiftly/linux/swiftly-${SWIFTLY_VERSION}-${SWIFTLY_ARCH}.tar.gz.sig" -o "$SWIFTLY_SIGNATURE"
           curl -fsSL --compressed "https://www.swift.org/keys/all-keys.asc" -o "$SWIFT_KEYS"
           GNUPGHOME="$SWIFT_GNUPGHOME" gpg --batch --import "$SWIFT_KEYS"
           SIGNATURE_STATUS="$(GNUPGHOME="$SWIFT_GNUPGHOME" gpg --batch --status-fd=1 \
